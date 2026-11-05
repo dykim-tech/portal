@@ -80,11 +80,12 @@ export function registerFeatures(app,{db,requireRole,upload}){
  // 등록일순으로 정렬해도 오늘 올린 파일이 링크 아래에 보였다. 폴더는 지금처럼 맨 위에 따로 둔다.
  // 형식 정렬에서 링크는 형식 값이 비어 있어 앞(오름차순)이나 뒤(내림차순)에, 크기 정렬에서는 가장 작은 값으로 다룬다.
  const libraryEntrySort={name:'name COLLATE NOCASE',type:'type_key',size:'size_key',created_at:'created_at'};
- function libraryEntries(folderId,pattern,list){
+ function libraryEntries(folderId,pattern,list,userId){
    const from=`FROM (SELECT 'link' AS kind,l.id,l.folder_id,l.name,l.url,NULL AS size,NULL AS preview_type,l.created_at,u.name AS by_name,'' AS type_key,-1 AS size_key FROM library_links l JOIN users u ON u.id=l.created_by WHERE l.folder_id IS ? AND (l.name LIKE ? ESCAPE '\\' OR l.url LIKE ? ESCAPE '\\')
      UNION ALL SELECT 'file',m.id,m.folder_id,m.name,NULL,m.size,m.preview_type,m.created_at,u.name,lower(substr(m.name,instr(m.name,'.')+1)),m.size FROM manuals m JOIN users u ON u.id=m.uploaded_by WHERE m.folder_id IS ? AND m.name LIKE ? ESCAPE '\\')`;
    const params=[folderId,pattern,pattern,folderId,pattern];
    const entries=db.prepare(`SELECT kind,id,folder_id,name,url,size,preview_type,created_at,by_name ${from} ORDER BY ${libraryEntrySort[list.sort]} ${list.direction.toUpperCase()}, kind DESC, id DESC LIMIT ? OFFSET ?`).all(...params,list.size,(list.page-1)*list.size);
+   if(userId){const marks=new Map(db.prepare('SELECT link_id,url,note,updated_at FROM library_link_bookmarks WHERE user_id=?').all(userId).map(b=>[b.link_id,b]));for(const entry of entries)if(entry.kind==='link'&&marks.has(entry.id)){const b=marks.get(entry.id);entry.bookmark={url:b.url,note:b.note,updated_at:b.updated_at};}}
    return {entries,entries_total:db.prepare(`SELECT COUNT(*) n ${from}`).get(...params).n,links_total:db.prepare("SELECT COUNT(*) n FROM library_links WHERE folder_id IS ? AND (name LIKE ? ESCAPE '\\' OR url LIKE ? ESCAPE '\\')").get(folderId,pattern,pattern).n};
  }
  app.get('/api/library',(req,res)=>{
@@ -96,7 +97,7 @@ export function registerFeatures(app,{db,requireRole,upload}){
    // 하위 폴더와 링크도 자료와 같은 정렬을 따른다(형식·크기가 없어 그 열로 정렬하면 이름순). 2026-10-27
    const folderOrder=`${list.sort==='created_at'?'created_at':'name COLLATE NOCASE'} ${list.direction.toUpperCase()}, id DESC`;
    const linkOrder=`${list.sort==='created_at'?'l.created_at':'l.name COLLATE NOCASE'} ${list.direction.toUpperCase()}, l.id DESC`;
-   res.json({folder,breadcrumbs,tree:db.prepare('SELECT id,parent_id,name FROM folders ORDER BY name').all(),folders:db.prepare(`SELECT * FROM folders WHERE parent_id IS ? AND name LIKE ? ESCAPE '\\' ORDER BY ${folderOrder}`).all(folderId,pattern),links:db.prepare(`SELECT l.id,l.folder_id,l.name,l.url,l.created_at,u.name AS created_by_name FROM library_links l JOIN users u ON u.id=l.created_by WHERE l.folder_id IS ? AND (l.name LIKE ? ESCAPE '\\' OR l.url LIKE ? ESCAPE '\\') ORDER BY ${linkOrder}`).all(folderId,pattern,pattern),files:db.prepare(`SELECT m.id,m.folder_id,m.name,m.size,m.preview_type,m.created_at,u.name AS uploaded_by_name FROM manuals m JOIN users u ON u.id=m.uploaded_by WHERE ${where.replace('name LIKE','m.name LIKE')} ORDER BY ${list.orderBy} LIMIT ? OFFSET ?`).all(folderId,pattern,list.size,(list.page-1)*list.size),total:db.prepare(`SELECT COUNT(*) n FROM manuals WHERE ${where}`).get(folderId,pattern).n,page:list.page,page_size:list.size,...libraryEntries(folderId,pattern,list)});
+   res.json({folder,breadcrumbs,tree:db.prepare('SELECT id,parent_id,name FROM folders ORDER BY name').all(),folders:db.prepare(`SELECT * FROM folders WHERE parent_id IS ? AND name LIKE ? ESCAPE '\\' ORDER BY ${folderOrder}`).all(folderId,pattern),links:db.prepare(`SELECT l.id,l.folder_id,l.name,l.url,l.created_at,u.name AS created_by_name FROM library_links l JOIN users u ON u.id=l.created_by WHERE l.folder_id IS ? AND (l.name LIKE ? ESCAPE '\\' OR l.url LIKE ? ESCAPE '\\') ORDER BY ${linkOrder}`).all(folderId,pattern,pattern),files:db.prepare(`SELECT m.id,m.folder_id,m.name,m.size,m.preview_type,m.created_at,u.name AS uploaded_by_name FROM manuals m JOIN users u ON u.id=m.uploaded_by WHERE ${where.replace('name LIKE','m.name LIKE')} ORDER BY ${list.orderBy} LIMIT ? OFFSET ?`).all(folderId,pattern,list.size,(list.page-1)*list.size),total:db.prepare(`SELECT COUNT(*) n FROM manuals WHERE ${where}`).get(folderId,pattern).n,page:list.page,page_size:list.size,...libraryEntries(folderId,pattern,list,req.user?.id)});
  });
  app.post('/api/folders',edit,(req,res)=>{const parent=getFolder(req.body.parent_id),name=folderName(req.body.name);const result=db.prepare('INSERT INTO folders(parent_id,name,created_at) VALUES(?,?,?)').run(parent?.id??null,name,now());res.status(201).json({id:Number(result.lastInsertRowid)});});
  app.put('/api/folders/:id',edit,(req,res)=>{const folder=getFolder(req.params.id),name=folderName(req.body.name);db.prepare('UPDATE folders SET name=? WHERE id=?').run(name,folder.id);res.json({folder:getFolder(folder.id)});});
@@ -135,6 +136,17 @@ export function registerFeatures(app,{db,requireRole,upload}){
  const libraryLink=value=>{const link=db.prepare('SELECT * FROM library_links WHERE id=?').get(id(value));if(!link)throw fail(404,'링크를 찾을 수 없습니다.');return link;};
  app.post('/api/library-links',edit,(req,res)=>{const folder=documentFolder(req.body.folder_id),url=linkUrl(req.body.url),name=linkName(req.body.name,url),stamp=now();const result=db.prepare('INSERT INTO library_links(folder_id,name,url,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?)').run(folder?.id??null,name,url,req.user.id,stamp,stamp);res.status(201).json({link:libraryLink(result.lastInsertRowid)});});
  app.put('/api/library-links/:id',edit,(req,res)=>{const link=libraryLink(req.params.id),url=req.body.url===undefined?link.url:linkUrl(req.body.url),name=req.body.name===undefined?link.name:linkName(req.body.name,url);const folderId=req.body.folder_id===undefined?link.folder_id:(documentFolder(req.body.folder_id)?.id??null);db.prepare('UPDATE library_links SET name=?,url=?,folder_id=?,updated_at=? WHERE id=?').run(name,url,folderId,now(),link.id);res.json({link:libraryLink(link.id)});});
+ // 링크 책갈피(2026-11-05): 링크 문서를 어디까지 읽었는지 사용자마다 따로 기억한다. 외부 사이트의 읽은 위치는 포털이 알 수 없으므로
+ // 읽던 페이지 주소(예: 위키독스의 015장 주소)와 메모를 직접 저장하고, 목록의 '이어 읽기'로 그 주소를 연다. 조회자도 자기 책갈피는 쓸 수 있다.
+ db.exec(`CREATE TABLE IF NOT EXISTS library_link_bookmarks(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,link_id INTEGER NOT NULL REFERENCES library_links(id) ON DELETE CASCADE,url TEXT NOT NULL DEFAULT '',note TEXT NOT NULL DEFAULT '',updated_at TEXT NOT NULL,PRIMARY KEY(user_id,link_id))`);
+ app.put('/api/library-links/:id/bookmark',(req,res)=>{
+   const link=libraryLink(req.params.id),rawUrl=String(req.body?.url??'').trim(),note=val(req.body?.note,'책갈피 메모',200);
+   if(!rawUrl&&!note)throw fail(400,'읽던 페이지 주소나 메모 중 하나는 입력해 주세요.');
+   const url=rawUrl?linkUrl(rawUrl):'',stamp=now();
+   db.prepare('INSERT INTO library_link_bookmarks(user_id,link_id,url,note,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(user_id,link_id) DO UPDATE SET url=excluded.url,note=excluded.note,updated_at=excluded.updated_at').run(req.user.id,link.id,url,note,stamp);
+   res.json({bookmark:{url,note,updated_at:stamp}});
+ });
+ app.delete('/api/library-links/:id/bookmark',(req,res)=>{const link=libraryLink(req.params.id);db.prepare('DELETE FROM library_link_bookmarks WHERE user_id=? AND link_id=?').run(req.user.id,link.id);res.json({ok:true});});
  app.delete('/api/library-links/:id',edit,(req,res)=>{const link=libraryLink(req.params.id);db.prepare('DELETE FROM library_links WHERE id=?').run(link.id);res.json({ok:true,link});});
  app.post('/api/manuals',edit,(req,res,next)=>{documentFolder(req.query.folder);next();},upload,async(req,res)=>{
    if(!req.file)throw fail(400,'등록할 파일을 선택해 주세요.');
