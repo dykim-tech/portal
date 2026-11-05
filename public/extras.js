@@ -44,10 +44,18 @@ export function createExtras(ctx) {
     const span=card=>Math.max(1,Math.ceil((card.offsetWidth+TODO_GAP)/TODO_COL));
     const used=new Set();for(const card of cards)for(let c=0;c<span(card);c++)used.add(colOf.get(card)+c);
     const shift=col=>{let n=0;for(let c=0;c<col;c++)if(!used.has(c))n++;return n;};
+    // 메모 보드 너비를 넘는 메모는 들어가는 가장 오른쪽 칸으로 옮긴다(2026-11-05: 넓힌 메모가 3번째 칸에서 완료 보드 밑으로 들어가던 문제).
+    const width=Math.max(grid.clientWidth,300);
     for(const card of cards){
-      const w=card.offsetWidth,h=card.offsetHeight,x=(colOf.get(card)-shift(colOf.get(card)))*TODO_COL;
+      const w=card.offsetWidth,h=card.offsetHeight;let x=(colOf.get(card)-shift(colOf.get(card)))*TODO_COL;
       // 가능한 가장 위: 맨 위(0) 또는 이미 놓은 메모 바로 아래 중 겹치지 않는 가장 작은 높이
-      const y=[0,...placed.map(r=>r.y+r.h+TODO_GAP)].sort((a,b)=>a-b).find(top=>!hits(x,top,w,h))??0;
+      const topAt=left=>[0,...placed.map(r=>r.y+r.h+TODO_GAP)].sort((a,b)=>a-b).find(top=>!hits(left,top,w,h))??0;
+      let y;
+      if(x+w>width){ // 들어가는 칸 중 가장 위에 놓을 수 있는 칸(같으면 오른쪽)을 고른다
+        const last=Math.max(0,Math.floor((width-w)/TODO_COL));let best=null;
+        for(let col=last;col>=0;col--){const top=topAt(col*TODO_COL);if(!best||top<best.top)best={left:col*TODO_COL,top};}
+        x=best.left;y=best.top;
+      }else y=topAt(x);
       card.style.left=x+'px';card.style.top=y+'px';
       // 저장된 위치와 달라진 메모만 서버에 저장한다.
       const id=Number(card.dataset.todoId),row=todo.items.find(item=>item.id===id);
