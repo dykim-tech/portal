@@ -949,6 +949,8 @@ document.addEventListener('submit',async event=>{
 });
 Object.assign(labels,{planned:'설치 예정',installed:'설치 완료',maintenance:'유지보수',closed:'종료'});
 let pdfDoc=null,pdfPage=1,pdfRender=null;
+// pdf.js 6부터 문서 객체에 destroy()가 없다(loadingTask.destroy()). 닫기 실패가 다음 미리보기를 막지 않게 먼저 비운다.
+const closePdf=async()=>{const doc=pdfDoc;pdfDoc=null;if(!doc)return;try{await (doc.loadingTask??doc).destroy?.();}catch{}};
 const features={installationPage:1,installationFilters:{},installation:null,folder:null,libraryPage:1,libraryQuery:'',expandedFolders:new Set()};
 const extras=createExtras({api,esc,state,features,canEdit,openDialog,input,toast,fmt,pageHead,renderItems,renderInstallations,renderView,modal,labels,listingQuery,decorateListing});
 const management=createManagement({api,esc,state,canEdit,openDialog,input,toast,fmt,pageHead,modal,renderView});
@@ -1330,7 +1332,7 @@ async function featureSubmit(form,values){
 }
 
 async function loadPdf(url){
- if(pdfDoc)await pdfDoc.destroy();
+ await closePdf();
  const pdfjs=await import('/vendor/pdfjs/build/pdf.min.mjs');pdfjs.GlobalWorkerOptions.workerSrc='/vendor/pdfjs/build/pdf.worker.min.mjs';
  pdfDoc=await pdfjs.getDocument({url,cMapUrl:'/vendor/pdfjs/cmaps/',cMapPacked:true,standardFontDataUrl:'/vendor/pdfjs/standard_fonts/',wasmUrl:'/vendor/pdfjs/wasm/',isEvalSupported:false}).promise;pdfPage=1;await renderPdfPage();
 }
@@ -1341,4 +1343,4 @@ async function renderPdfPage(){
  document.querySelector('#pdf-page-label').textContent=pdfPage+' / '+pdfDoc.numPages;document.querySelector('[data-action=pdf-prev]').disabled=pdfPage<=1;document.querySelector('[data-action=pdf-next]').disabled=pdfPage>=pdfDoc.numPages;
  pdfRender=page.render({canvasContext:canvas.getContext('2d'),viewport});await pdfRender.promise;pdfRender=null;
 }
-modal.addEventListener('close',()=>{if(pdfRender){pdfRender.cancel();pdfRender=null;}if(pdfDoc){pdfDoc.destroy();pdfDoc=null;}});
+modal.addEventListener('close',()=>{if(pdfRender){pdfRender.cancel();pdfRender=null;}closePdf();});
