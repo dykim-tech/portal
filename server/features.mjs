@@ -1,6 +1,7 @@
 import { extname } from 'node:path';
 import { transaction, koreaDate } from './db.mjs';
-import { storeUpload, discardUpload, deleteUploadChunks, getStoredFile, sendStoredFile, uploadHeader } from './uploads.mjs';
+import { storeUpload, discardUpload, deleteUploadChunks, getStoredFile, sendStoredFile, readStoredFile, uploadHeader } from './uploads.mjs';
+import { OFFICE_PREVIEW_EXT, OFFICE_PREVIEW_MAX } from './office-preview.mjs';
 import { initializeCategories, registerCategories, categoryInput, categoryDescendants } from './categories.mjs';
 import { listing } from './listing.mjs';
 import { activityUnread } from './activity.mjs';
@@ -41,7 +42,7 @@ export function initializeFeatures(db){
  if(!columns.has('contact'))db.exec("ALTER TABLE installations ADD COLUMN contact TEXT NOT NULL DEFAULT ''");
  initializeCategories(db);
 }
-export function registerFeatures(app,{db,requireRole,upload}){
+export function registerFeatures(app,{db,requireRole,upload,officePreview}){
  const edit=requireRole(['admin','editor']);
  registerCategories(app,{db,requireRole});
  const getFolder=value=>{if(value==null||value==='')return null;const folder=db.prepare('SELECT * FROM folders WHERE id=?').get(id(value));if(!folder)throw fail(404,'폴더를 찾을 수 없습니다.');return folder;};
@@ -162,7 +163,19 @@ export function registerFeatures(app,{db,requireRole,upload}){
    } finally { discardUpload(req.file); }
  });
  const manual=value=>{const file=getStoredFile(db,'manuals',id(value));if(!file)throw fail(404,'자료를 찾을 수 없습니다.');return file;};
- app.get('/api/manuals/:id',(req,res)=>{const file=manual(req.params.id);res.json({file:{id:file.id,folder_id:file.parent_id,name:file.name,size:file.size,preview_type:file.preview_type,created_at:file.created_at}});});
+ // office_preview: PowerPoint 파일이면 'ready'(LibreOffice로 PDF 미리보기 가능)·'missing'(LibreOffice 미설치)·'too-large'.
+ const officeState=file=>!OFFICE_PREVIEW_EXT.test(file.name)?null:file.size>OFFICE_PREVIEW_MAX?'too-large':officePreview?.available()?'ready':'missing';
+ app.get('/api/manuals/:id',(req,res)=>{const file=manual(req.params.id);res.json({file:{id:file.id,folder_id:file.parent_id,name:file.name,size:file.size,preview_type:file.preview_type,created_at:file.created_at,office_preview:officeState(file)}});});
+ // PowerPoint 미리보기: PDF로 바꿔 보여 준다(처음 한 번만 변환, 이후 저장된 PDF).
+ app.get('/api/manuals/:id/office-preview',async(req,res)=>{
+   const file=manual(req.params.id),state=officeState(file);
+   if(!state)throw fail(415,'PowerPoint 파일만 이 방식으로 미리볼 수 있습니다.');
+   if(state==='too-large')throw fail(413,'파일이 너무 커서(300MB 초과) 미리보기를 만들지 않습니다. 다운로드하여 확인해 주세요.');
+   if(state==='missing')throw Object.assign(fail(501,'PowerPoint 미리보기를 쓰려면 이 PC에 LibreOffice를 설치해야 합니다.'),{expose:true});
+   const pdf=await officePreview.convert({scope:'manuals',file,readSource:()=>readStoredFile(db,'manuals',file)});
+   res.set({'Content-Type':'application/pdf','Content-Disposition':'inline; filename="preview.pdf"','Content-Security-Policy':"sandbox; default-src 'none'; frame-ancestors 'self'",'Cache-Control':'private, max-age=0'});
+   res.sendFile(pdf);
+ });
  app.put('/api/manuals/:id',edit,(req,res)=>{
    const file=manual(req.params.id),name=val(req.body.name===undefined?file.name:req.body.name,'자료명',240,true);
    if(/[\\/\u0000-\u001f\u007f]/.test(name)||['.','..'].includes(name))throw fail(400,'자료 이름에 경로 문자나 제어 문자를 사용할 수 없습니다.');
@@ -177,5 +190,5 @@ export function registerFeatures(app,{db,requireRole,upload}){
    const file=manual(req.params.id);if(!file.preview_type)throw fail(415,'이 파일은 다운로드하여 확인해 주세요.');
    res.set({'Content-Type':file.preview_type,'Content-Disposition':`inline; filename="preview${extname(file.name).replace(/[^.a-zA-Z0-9]/g,'')}"`,'Content-Security-Policy':"sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'"});sendStoredFile(db,'manuals',file,res);
  });
- app.delete('/api/manuals/:id',edit,(req,res)=>{const file=manual(req.params.id);transaction(db,()=>{deleteUploadChunks(db,'manuals',file.id);db.prepare('DELETE FROM manuals WHERE id=?').run(file.id);});res.json({ok:true});});
+ app.delete('/api/manuals/:id',edit,(req,res)=>{const file=manual(req.params.id);transaction(db,()=>{deleteUploadChunks(db,'manuals',file.id);db.prepare('DELETE FROM manuals WHERE id=?').run(file.id);});officePreview?.forget('manuals',file.id);res.json({ok:true});});
 }

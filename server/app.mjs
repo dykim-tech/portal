@@ -23,6 +23,7 @@ import { registerSearch } from './search.mjs';
 import { registerHolidays } from './holidays.mjs';
 import { registerNotes } from './notes.mjs';
 import { registerCalendar } from './calendar.mjs';
+import { createOfficePreview } from './office-preview.mjs';
 import { createMenuSettings } from './menus.mjs';
 import { createSelfCheck } from './self-check.mjs';
 import { registerUsage } from './usage.mjs';
@@ -333,7 +334,9 @@ export function createPortal(options = {}) {
     }
     res.json({ok:true});
   });
-  registerFeatures(app, { db, requireRole, upload });
+  const officePreview = createOfficePreview({ dataDir, sofficePath: options.sofficePath, runner: options.sofficeRunner });
+  officePreview.cleanup();
+  registerFeatures(app, { db, requireRole, upload, officePreview });
   registerWork(app, { db, requireRole, upload });
   registerTodos(app, { db, upload });
   registerMeetings(app, { db, requireRole, upload });
