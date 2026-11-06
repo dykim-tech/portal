@@ -4,11 +4,12 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
-// PowerPoint 미리보기(2026-11-06): 브라우저는 pptx를 직접 보여 주지 못하므로, 이 PC에 설치한 LibreOffice로
+// Office 문서 미리보기(2026-11-06 PowerPoint, 2026-11-06 Word·Excel 추가): 브라우저는 Office 문서를 직접 보여 주지 못하므로, 이 PC에 설치한 LibreOffice로
 // PDF를 만들어 기존 PDF 미리보기(pdf.js)로 보여 준다. 만든 PDF는 데이터 폴더 preview-cache/에 저장해 두고
 // 다음부터는 바로 보여 준다(원본을 지우면 함께 지움). 변환은 한 번에 하나씩, 3분이 넘으면 중단한다.
 // LibreOffice 전용 사용자 프로필(data/lo-profile)을 써서 PC에서 따로 연 LibreOffice와 섞이지 않게 한다.
-export const OFFICE_PREVIEW_EXT = /\.(pptx?|ppsx?|potx?)$/i;
+// 한글(hwp·hwpx)은 LibreOffice가 열지 못해(실제 hwpx로 시험: source file could not be loaded) 넣지 않았다.
+export const OFFICE_PREVIEW_EXT = /\.(pptx?|ppsx?|potx?|docx?|rtf|odt|xlsx?|ods)$/i;
 export const OFFICE_PREVIEW_MAX = 300 * 1024 * 1024;
 const CONVERT_TIMEOUT_MS = 3 * 60_000;
 
@@ -38,7 +39,7 @@ export function createOfficePreview({ dataDir, sofficePath, runner = run }) {
     const job = (queue = queue.catch(() => {}).then(async () => {
       if (existsSync(target)) return target;
       const exe = soffice();
-      if (!exe) throw Object.assign(new Error('PowerPoint 미리보기를 쓰려면 이 PC에 LibreOffice를 설치해야 합니다.'), { status: 501, expose: true });
+      if (!exe) throw Object.assign(new Error('Office 문서 미리보기를 쓰려면 이 PC에 LibreOffice를 설치해야 합니다.'), { status: 501, expose: true });
       mkdirSync(cacheDir, { recursive: true });
       const work = mkdtempSync(join(cacheDir, 'work-'));
       try {

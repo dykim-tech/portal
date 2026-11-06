@@ -21,6 +21,16 @@ function previewType(name,bytes){
   if(['.txt','.md','.csv','.log'].includes(ext))return 'text/plain; charset=utf-8';
   return null;
 }
+// 텍스트 미리보기(2026-11-06): 메모장 등에서 UTF-8이 아닌 형식(ANSI=EUC-KR/CP949, 유니코드=UTF-16)으로 저장한 파일도
+// 한글이 깨지지 않게 UTF-8로 바꿔 보낸다. UTF-8로 읽을 수 없는 내용은 EUC-KR(CP949)로 읽는다.
+export const TEXT_PREVIEW_MAX=10*1024*1024;
+export function textPreviewBody(bytes){
+  const b=Buffer.from(bytes);
+  if(b[0]===0xff&&b[1]===0xfe)return Buffer.from(new TextDecoder('utf-16le').decode(b.subarray(2)),'utf8');
+  if(b[0]===0xfe&&b[1]===0xff)return Buffer.from(new TextDecoder('utf-16be').decode(b.subarray(2)),'utf8');
+  if(b[0]===0xef&&b[1]===0xbb&&b[2]===0xbf)return b.subarray(3);
+  try{new TextDecoder('utf-8',{fatal:true}).decode(b);return b;}catch{return Buffer.from(new TextDecoder('euc-kr').decode(b),'utf8');}
+}
 export function initializeFeatures(db){
  db.exec(`CREATE TABLE IF NOT EXISTS installations (
  id INTEGER PRIMARY KEY,name TEXT NOT NULL,customer TEXT NOT NULL,location TEXT NOT NULL DEFAULT '',installed_on TEXT NOT NULL,
@@ -127,8 +137,14 @@ export function registerFeatures(app,{db,requireRole,upload,officePreview}){
      res.status(201).json({ok:true});
    } finally { discardUpload(req.file); }
  });
+ // 미리보기 응답: 텍스트는 UTF-8로 바꿔(textPreviewBody) 보내고, 나머지는 저장된 그대로 보낸다.
+ const sendPreview=(scope,file,res)=>{
+   res.set({'Content-Type':file.preview_type,'Content-Disposition':`inline; filename="preview${extname(file.name).replace(/[^.a-zA-Z0-9]/g,'')}"`,'Content-Security-Policy':"sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'"});
+   if(String(file.preview_type).startsWith('text/plain')&&file.size<=TEXT_PREVIEW_MAX){const body=textPreviewBody(readStoredFile(db,scope,file));res.set('Content-Length',String(body.length));return res.end(body);}
+   sendStoredFile(db,scope,file,res);
+ };
  app.get('/api/installation-files/:id/download',(req,res)=>{const file=installationFile(req.params.id);res.set({'Content-Type':'application/octet-stream','Content-Disposition':`attachment; filename="download"; filename*=UTF-8''${encodeURIComponent(file.name)}`});sendStoredFile(db,'installation_files',file,res);});
- app.get('/api/installation-files/:id/preview',(req,res)=>{const file=installationFile(req.params.id);if(!file.preview_type)throw fail(415,'이 파일은 다운로드하여 확인해 주세요.');res.set({'Content-Type':file.preview_type,'Content-Disposition':`inline; filename="preview${extname(file.name).replace(/[^.a-zA-Z0-9]/g,'')}"`,'Content-Security-Policy':"sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'"});sendStoredFile(db,'installation_files',file,res);});
+ app.get('/api/installation-files/:id/preview',(req,res)=>{const file=installationFile(req.params.id);if(!file.preview_type)throw fail(415,'이 파일은 다운로드하여 확인해 주세요.');sendPreview('installation_files',file,res);});
  app.delete('/api/installation-files/:id',edit,(req,res)=>{const file=installationFile(req.params.id);transaction(db,()=>{deleteUploadChunks(db,'installation_files',file.id);db.prepare('DELETE FROM installation_files WHERE id=?').run(file.id);db.prepare('UPDATE installations SET version=version+1,updated_by=?,updated_at=? WHERE id=?').run(req.user.id,now(),file.parent_id);});res.json({ok:true});});
 
  // 자료 관리 링크: 웹 주소(http/https)만 저장한다. 주소창의 javascript: 같은 실행형 주소는 받지 않는다.
@@ -163,15 +179,15 @@ export function registerFeatures(app,{db,requireRole,upload,officePreview}){
    } finally { discardUpload(req.file); }
  });
  const manual=value=>{const file=getStoredFile(db,'manuals',id(value));if(!file)throw fail(404,'자료를 찾을 수 없습니다.');return file;};
- // office_preview: PowerPoint 파일이면 'ready'(LibreOffice로 PDF 미리보기 가능)·'missing'(LibreOffice 미설치)·'too-large'.
+ // office_preview: Office 문서(PowerPoint·Word·Excel)면 'ready'(LibreOffice로 PDF 미리보기 가능)·'missing'(LibreOffice 미설치)·'too-large'.
  const officeState=file=>!OFFICE_PREVIEW_EXT.test(file.name)?null:file.size>OFFICE_PREVIEW_MAX?'too-large':officePreview?.available()?'ready':'missing';
  app.get('/api/manuals/:id',(req,res)=>{const file=manual(req.params.id);res.json({file:{id:file.id,folder_id:file.parent_id,name:file.name,size:file.size,preview_type:file.preview_type,created_at:file.created_at,office_preview:officeState(file)}});});
- // PowerPoint 미리보기: PDF로 바꿔 보여 준다(처음 한 번만 변환, 이후 저장된 PDF).
+ // Office 문서 미리보기: PDF로 바꿔 보여 준다(처음 한 번만 변환, 이후 저장된 PDF).
  app.get('/api/manuals/:id/office-preview',async(req,res)=>{
    const file=manual(req.params.id),state=officeState(file);
-   if(!state)throw fail(415,'PowerPoint 파일만 이 방식으로 미리볼 수 있습니다.');
+   if(!state)throw fail(415,'PowerPoint·Word·Excel 파일만 이 방식으로 미리볼 수 있습니다.');
    if(state==='too-large')throw fail(413,'파일이 너무 커서(300MB 초과) 미리보기를 만들지 않습니다. 다운로드하여 확인해 주세요.');
-   if(state==='missing')throw Object.assign(fail(501,'PowerPoint 미리보기를 쓰려면 이 PC에 LibreOffice를 설치해야 합니다.'),{expose:true});
+   if(state==='missing')throw Object.assign(fail(501,'Office 문서 미리보기를 쓰려면 이 PC에 LibreOffice를 설치해야 합니다.'),{expose:true});
    const pdf=await officePreview.convert({scope:'manuals',file,readSource:()=>readStoredFile(db,'manuals',file)});
    res.set({'Content-Type':'application/pdf','Content-Disposition':'inline; filename="preview.pdf"','Content-Security-Policy':"sandbox; default-src 'none'; frame-ancestors 'self'",'Cache-Control':'private, max-age=0'});
    res.sendFile(pdf);
@@ -188,7 +204,7 @@ export function registerFeatures(app,{db,requireRole,upload,officePreview}){
  app.get('/api/manuals/:id/download',(req,res)=>{const file=manual(req.params.id);res.set({'Content-Type':'application/octet-stream','Content-Disposition':`attachment; filename="download"; filename*=UTF-8''${encodeURIComponent(file.name)}`});sendStoredFile(db,'manuals',file,res);});
  app.get('/api/manuals/:id/preview',(req,res)=>{
    const file=manual(req.params.id);if(!file.preview_type)throw fail(415,'이 파일은 다운로드하여 확인해 주세요.');
-   res.set({'Content-Type':file.preview_type,'Content-Disposition':`inline; filename="preview${extname(file.name).replace(/[^.a-zA-Z0-9]/g,'')}"`,'Content-Security-Policy':"sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'"});sendStoredFile(db,'manuals',file,res);
+   sendPreview('manuals',file,res);
  });
  app.delete('/api/manuals/:id',edit,(req,res)=>{const file=manual(req.params.id);transaction(db,()=>{deleteUploadChunks(db,'manuals',file.id);db.prepare('DELETE FROM manuals WHERE id=?').run(file.id);});officePreview?.forget('manuals',file.id);res.json({ok:true});});
 }

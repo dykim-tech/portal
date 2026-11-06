@@ -4,7 +4,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, readdirSy
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { createPortal } from '../server/app.mjs';
-import { createOfficePreview, findSoffice } from '../server/office-preview.mjs';
+import { createOfficePreview, findSoffice, OFFICE_PREVIEW_EXT } from '../server/office-preview.mjs';
+import { textPreviewBody } from '../server/features.mjs';
 
 const fakePdf = '%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n';
 
@@ -61,6 +62,15 @@ test('library preview API: pptx shows as PDF when LibreOffice is available, expl
     await (await ok.get(`/manuals/${ppt}/office-preview`)).text();
     assert.equal(runs, 1);
     assert.equal((await ok.get(`/manuals/${txt}/office-preview`)).status, 415);
+    // Word·Excel도 같은 방식, 한글(hwpx)은 LibreOffice가 열지 못해 제외
+    for (const name of ['보고서.docx', '옛문서.doc', '서식.rtf', '견적.xlsx', '목록.xls', '표.ods']) assert.equal((await (await ok.get('/manuals/' + ok.add(name))).json()).file.office_preview, 'ready', name);
+    assert.equal((await (await ok.get('/manuals/' + ok.add('공문.hwpx'))).json()).file.office_preview, null);
+    // EUC-KR(ANSI)로 저장한 텍스트 미리보기는 UTF-8로 바꿔 보낸다
+    const adminId = ok.portal.db.prepare("SELECT id FROM users WHERE username='admin'").get().id;
+    const euc = Buffer.from([0xc7, 0xd1, 0xb1, 0xdb]);
+    const t = Number(ok.portal.db.prepare("INSERT INTO manuals(folder_id,name,size,bytes,preview_type,uploaded_by,created_at) VALUES(NULL,'메모.txt',?,?,'text/plain; charset=utf-8',?,?)").run(euc.length, euc, adminId, '2026-11-06T07:03:00Z').lastInsertRowid);
+    const text = await ok.get(`/manuals/${t}/preview`);
+    assert.equal(text.status, 200); assert.equal(await text.text(), '한글');
   } finally { await ok.stop(); }
   const none = await start({ sofficePath: null });
   try {
@@ -69,4 +79,14 @@ test('library preview API: pptx shows as PDF when LibreOffice is available, expl
     const res = await none.get(`/manuals/${ppt}/office-preview`);
     assert.equal(res.status, 501); assert.match((await res.json()).error, /LibreOffice/);
   } finally { await none.stop(); }
+});
+
+test('text preview body: UTF-8 kept, BOM removed, EUC-KR and UTF-16 converted to UTF-8', () => {
+  const utf8 = Buffer.from('한글 abc');
+  assert.deepEqual(textPreviewBody(utf8), utf8);
+  assert.equal(textPreviewBody(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), utf8])).toString(), '한글 abc');
+  assert.equal(textPreviewBody(Buffer.from([0xc7, 0xd1, 0xb1, 0xdb, 0x20, 0x61])).toString(), '한글 a');
+  assert.equal(textPreviewBody(Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('한글', 'utf16le')])).toString(), '한글');
+  assert.equal(textPreviewBody(Buffer.from([0xfe, 0xff, 0xd5, 0x5c])).toString(), '한');
+  assert.ok(OFFICE_PREVIEW_EXT.test('a.DOCX') && OFFICE_PREVIEW_EXT.test('a.xlsx') && !OFFICE_PREVIEW_EXT.test('a.hwp') && !OFFICE_PREVIEW_EXT.test('a.docm'));
 });
