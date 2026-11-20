@@ -2,6 +2,7 @@ import { DatabaseSync, backup as sqliteBackup } from 'node:sqlite';
 import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { validateRemoteDir } from './nas-backup.mjs';
 import { randomBytes } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 
@@ -28,6 +29,8 @@ const removeSidecars = path => { for (const suffix of SIDECARS) rmSync(path + su
 // 수 GB 백업 파일을 바로 지우면(rmSync) 그동안 서버 전체가 1초 가까이 멈춘다. 이름을 바꿔 목록에서 즉시 빼고
 // 실제 삭제는 백그라운드에서 한다. 서버가 그 사이 꺼져 남은 파일은 다음 시작 때 cleanBackupFiles가 지운다.
 const deletingName = /^portal-[A-Za-z0-9-]+\.sqlite\.deleting-[a-f0-9]+$/;
+// NAS에서 다운로드·복구용으로 잠시 받아 둔 파일(.from-nas-*). 서버가 도중에 꺼져 남으면 다음 시작 때 지운다.
+const nasCopyName = /^portal-[A-Za-z0-9-]+\.sqlite\.from-nas-[a-f0-9]+(\.partial)?$/;
 function removeInBackground(path) {
   const doomed = `${path}.deleting-${randomBytes(4).toString('hex')}`;
   renameSync(path, doomed);
@@ -71,7 +74,7 @@ export function cleanBackupFiles(backupDir, now = Date.now()) {
   const names = new Set(readdirSync(backupDir));
   const mains = new Set();
   for (const name of names) {
-    if (deletingName.test(name)) { rm(join(backupDir, name), { force: true }).catch(error => console.warn(`Backup file removal failed: ${name}`, error)); removed++; continue; }
+    if (deletingName.test(name) || nasCopyName.test(name)) { rm(join(backupDir, name), { force: true }).catch(error => console.warn(`Backup file removal failed: ${name}`, error)); removed++; continue; }
     const match = /^(portal-[A-Za-z0-9-]+\.sqlite(?:\.partial)?)(-wal|-shm|-journal)$/.exec(name);
     if (!match) continue;
     const main = match[1];
@@ -117,6 +120,22 @@ function backupCreatedAt(name, info) {
   return Number.isFinite(parsed) ? parsed : info.mtimeMs;
 }
 
+// 보관 규칙에 따라 지울 백업 이름(entries: {name, time}). 이 PC·NAS 백업을 함께 넘기면 둘을 합쳐 규칙을 적용한다.
+export function expiredBackupNames(entries, now = Date.now(), protectedNames = new Set()) {
+  const sorted = [...entries].sort((left, right) => right.time - left.time || right.name.localeCompare(left.name));
+  const oldestDay = koreaDay(now - (BACKUP_KEEP_DAYS - 1) * 24 * 60 * 60 * 1000);
+  const perDay = new Map(), expired = [];
+  sorted.forEach((entry, index) => {
+    const day = koreaDay(entry.time), count = (perDay.get(day) ?? 0) + 1;
+    perDay.set(day, count);
+    // 다운로드·복구 중인 파일은 지우지 않는다(그날 건수에는 포함).
+    if (protectedNames.has(entry.name) || index === 0) return;
+    if (day >= oldestDay && count <= BACKUP_KEEP_PER_DAY) return;
+    expired.push(entry.name);
+  });
+  return expired;
+}
+
 export function pruneExpiredBackups(backupDir, now = Date.now(), protectedNames = new Set()) {
   mkdirSync(backupDir, { recursive: true });
   const removed = [], entries = [];
@@ -125,15 +144,9 @@ export function pruneExpiredBackups(backupDir, now = Date.now(), protectedNames 
     const path = join(backupDir, name), info = lstatSync(path);
     if (info.isFile()) entries.push({ name, path, time: backupCreatedAt(name, info) });
   }
-  entries.sort((left, right) => right.time - left.time || right.name.localeCompare(left.name));
-  const oldestDay = koreaDay(now - (BACKUP_KEEP_DAYS - 1) * 24 * 60 * 60 * 1000);
-  const perDay = new Map();
-  entries.forEach((entry, index) => {
-    const day = koreaDay(entry.time), count = (perDay.get(day) ?? 0) + 1;
-    perDay.set(day, count);
-    // 다운로드·복구 중인 파일은 지우지 않는다(그날 건수에는 포함).
-    if (protectedNames.has(entry.name) || index === 0) return;
-    if (day >= oldestDay && count <= BACKUP_KEEP_PER_DAY) return;
+  const expired = new Set(expiredBackupNames(entries, now, protectedNames));
+  entries.forEach(entry => {
+    if (!expired.has(entry.name)) return;
     try {
       removeInBackground(entry.path);
       removed.push(entry.name);
@@ -142,6 +155,7 @@ export function pruneExpiredBackups(backupDir, now = Date.now(), protectedNames 
   });
   return removed;
 }
+export const backupTimeFromName = name => backupCreatedAt(name, { mtimeMs: 0 });
 
 // 가장 최근 일반 백업의 생성 시각(복구 직전 백업 제외). 없으면 null.
 export function latestBackupTime(backupDir) {
@@ -273,37 +287,143 @@ export function restoreDatabaseFile(dataDir, sourcePath) {
   } finally { rmSync(staged, { force: true }); removeSidecars(staged); }
 }
 
-export function registerBackups(app, { db, backupDir, requireRole, maintenance, onRestore }) {
+// remote: NAS 백업 저장소(nas-backup.mjs). 저장 위치가 설정되어 있으면 백업은 이 PC에 만든 뒤 NAS로 옮기고(sync),
+// 목록·다운로드·복구·보관 규칙은 NAS와 이 PC(아직 옮기지 못한 백업)를 합쳐서 다룬다.
+export const NAS_SYNC_EVERY_MS = 10 * 60_000;
+export function registerBackups(app, { db, backupDir, requireRole, maintenance, onRestore, remote }) {
   const admin = requireRole(['admin']);
-  let busy = false;
+  let busy = false, syncing = null, lastSync = 0, uploading = null, cache = null;
   const downloading = new Set();
   const prune = () => { if (!busy && !maintenance.restoring) { pruneExpiredBackups(backupDir, Date.now(), downloading); removeStalePartials(backupDir); } };
-  app.get('/api/backups', admin, (_req, res) => { prune(); res.json({ backups: listBackups(backupDir) }); });
+  const nasOn = () => Boolean(remote?.target());
+  // NAS 목록(1분 캐시). 받으면 가장 최근 백업 시각을 저장해 두어, NAS에 닿지 않을 때도 자동 백업 주기를 지킨다.
+  async function remoteRows(force = false) {
+    if (!nasOn()) return null;
+    if (!force && cache && Date.now() - cache.at < 60_000) return cache.rows;
+    const rows = (await remote.list()).map(row => ({ ...row, created_at: new Date(backupTimeFromName(row.name)).toISOString(), location: 'nas' }));
+    cache = { at: Date.now(), rows };
+    const latest = rows.filter(row => /^portal-\d{4}-/.test(row.name)).map(row => Date.parse(row.created_at)).reduce((max, time) => Math.max(max, time), 0);
+    if (latest && latest > (Date.parse(remote.state().latest_at ?? 0) || 0)) remote.update({ latest_at: new Date(latest).toISOString() });
+    return rows;
+  }
+  async function allBackups() {
+    const local = listBackups(backupDir).map(row => ({ ...row, location: 'local' }));
+    let rows = null, error = '';
+    try { rows = await remoteRows(); } catch (err) { error = err.message; }
+    const names = new Set((rows ?? []).map(row => row.name));
+    const merged = [...(rows ?? []), ...local.filter(row => !names.has(row.name))]
+      .sort((left, right) => right.created_at.localeCompare(left.created_at) || right.name.localeCompare(left.name));
+    return { backups: merged, error };
+  }
+  function storage(error = '') {
+    const t = remote?.target(), st = remote?.state() ?? {};
+    return { nas: Boolean(t), dir: st.dir ?? '', host: t?.host ?? '', uploading, error: error || st.last_error || '', error_at: st.last_error ? st.last_error_at ?? null : null,
+      last_upload_at: st.last_upload_at ?? null, last_upload_name: st.last_upload_name ?? '' };
+  }
+
+  // 이 PC에 있는 백업을 NAS로 옮긴다(최신부터). NAS에 같은 이름·크기가 이미 있으면 이 PC 파일만 지운다.
+  // 끝나면 두 곳을 합쳐 보관 규칙을 적용해 NAS의 오래된 백업을 지운다. 실패하면 이 PC 파일은 그대로 두고 다음에 다시 한다.
+  async function sync() {
+    if (!nasOn() || busy || maintenance.restoring) return;
+    try {
+      let rows = await remoteRows(true);
+      for (const row of listBackups(backupDir)) {
+        if (downloading.has(row.name) || maintenance.restoring) continue;
+        const path = join(backupDir, row.name), same = rows.find(item => item.name === row.name);
+        if (!same || same.size !== row.size) {
+          uploading = row.name; downloading.add(row.name);
+          try { await remote.upload(path, row.name, row.size); }
+          finally { uploading = null; downloading.delete(row.name); }
+          remote.update({ last_upload_at: new Date().toISOString(), last_upload_name: row.name, last_error: '', last_error_at: null });
+          console.log('Backup moved to NAS:', row.name);
+        }
+        try { removeInBackground(path); } catch (error) { console.warn(`Local backup removal failed: ${row.name}`, error); }
+      }
+      rows = await remoteRows(true);
+      const local = listBackups(backupDir);
+      const expired = new Set(expiredBackupNames([...rows, ...local].map(row => ({ name: row.name, time: Date.parse(row.created_at) })), Date.now(), downloading));
+      const doomed = rows.filter(row => expired.has(row.name)).map(row => row.name);
+      if (doomed.length) { await remote.remove(doomed); cache = null; console.log('Expired NAS backups removed:', doomed.join(', ')); }
+      if (remote.state().last_error) remote.update({ last_error: '', last_error_at: null });
+    } catch (error) {
+      cache = null; // 닿지 않는 동안 목록에 예전 NAS 목록을 보여 주지 않는다.
+      remote.update({ last_error: String(error.message).slice(0, 300), last_error_at: new Date().toISOString() });
+      console.warn('NAS backup sync failed:', error.message);
+    }
+  }
+  const syncNow = (force = false) => {
+    if (syncing || (!force && Date.now() - lastSync < NAS_SYNC_EVERY_MS)) return syncing ?? Promise.resolve();
+    lastSync = Date.now();
+    syncing = sync().finally(() => { syncing = null; });
+    return syncing;
+  };
+  // NAS에 있는 백업을 이 PC의 임시 파일로 받는다(이름 뒤 .from-nas-*: 목록·보관 규칙에 잡히지 않음).
+  async function localCopy(name) {
+    if (typeof name !== 'string' || !backupName.test(name)) throw fail(400, '백업 파일 이름을 확인해 주세요.');
+    const local = join(resolve(backupDir), name);
+    if (existsSync(local)) return { path: backupPath(backupDir, name), cleanup() {} };
+    if (!nasOn()) throw fail(404, '백업 파일을 찾을 수 없습니다.');
+    mkdirSync(backupDir, { recursive: true });
+    const temp = `${local}.from-nas-${randomBytes(4).toString('hex')}`;
+    await remote.download(name, temp);
+    return { path: temp, cleanup: () => rm(temp, { force: true }).catch(error => console.warn(`Temporary backup removal failed: ${temp}`, error)) };
+  }
+
+  app.get('/api/backups', admin, async (_req, res) => { prune(); const { backups, error } = await allBackups(); res.json({ backups, storage: storage(error) }); });
   app.post('/api/backups', admin, async (_req, res) => {
     if (busy) throw fail(409, '백업 작업이 진행 중입니다.');
     busy = true;
-    try { res.status(201).json({ backup: await createBackup(db, backupDir) }); }
+    let backup;
+    try { backup = await createBackup(db, backupDir); }
     finally { busy = false; prune(); }
+    res.status(201).json({ backup, nas: nasOn() });
+    if (nasOn()) syncNow(true);
   });
-  app.get('/api/backups/:name/download', admin, (req, res) => {
+  app.get('/api/backups/:name/download', admin, async (req, res) => {
     prune();
-    const path = backupPath(backupDir, req.params.name);
     downloading.add(req.params.name);
-    res.once('close', () => downloading.delete(req.params.name));
-    res.download(path, req.params.name);
+    let copy;
+    try { copy = await localCopy(req.params.name); }
+    catch (error) { downloading.delete(req.params.name); throw error; }
+    res.once('close', () => { downloading.delete(req.params.name); copy.cleanup(); });
+    res.download(copy.path, req.params.name);
   });
-  app.post('/api/backups/:name/restore', admin, (req, res) => {
+  app.post('/api/backups/:name/restore', admin, async (req, res) => {
     if (!onRestore) throw fail(501, '이 실행 방식에서는 화면 복구를 사용할 수 없습니다.');
-    if (busy || maintenance.restoring) throw fail(409, '백업 또는 복구 작업이 진행 중입니다.');
+    if (busy || maintenance.restoring || uploading === req.params.name) throw fail(409, '백업 또는 복구 작업이 진행 중입니다.');
     if (req.body?.confirm !== req.params.name) throw fail(400, '선택한 백업 파일을 다시 확인해 주세요.');
     prune();
-    const path = backupPath(backupDir, req.params.name);
-    verifyRestoreCandidate(path);
+    downloading.add(req.params.name);
+    let copy;
+    try { copy = await localCopy(req.params.name); verifyRestoreCandidate(copy.path); }
+    catch (error) { downloading.delete(req.params.name); copy?.cleanup(); throw error; }
     const restoreId = randomBytes(12).toString('hex');
     maintenance.restoring = true;
-    res.once('close', () => { if (!res.writableFinished) maintenance.restoring = false; });
-    res.once('finish', () => setImmediate(() => onRestore({ path, restoreId }).catch(error => console.error('Restore failed', error))));
+    const release = () => { downloading.delete(req.params.name); copy.cleanup(); };
+    res.once('close', () => { if (!res.writableFinished) { maintenance.restoring = false; release(); } });
+    res.once('finish', () => setImmediate(() => Promise.resolve(onRestore({ path: copy.path, restoreId })).catch(error => console.error('Restore failed', error)).finally(release)));
     res.json({ ok: true, restore_id: restoreId });
   });
+  // 백업 저장 위치(NAS 폴더). 저장 전에 NAS에 그 폴더를 만들고 쓸 수 있는지 확인한다. 비우면 이 PC에만 저장.
+  app.get('/api/backup-storage', admin, (_req, res) => res.json(storage()));
+  app.put('/api/backup-storage', admin, async (req, res) => {
+    if (!remote) throw fail(501, '이 실행 방식에서는 NAS 백업을 사용할 수 없습니다.');
+    const dir = validateRemoteDir(req.body?.dir);
+    let free = null;
+    if (dir) {
+      try { ({ free } = await remote.check(dir)); }
+      catch (error) { throw Object.assign(fail(error.status ?? 502, `NAS 폴더를 쓸 수 없습니다: ${error.message}`), { expose: true }); }
+    }
+    remote.update({ dir, last_error: '', last_error_at: null });
+    cache = null;
+    if (dir) syncNow(true);
+    res.json({ ...storage(), free });
+  });
+  prune.sync = syncNow;
+  // 자동 백업 주기 판단용: 이 PC와 NAS(마지막으로 확인한 목록) 중 가장 최근 백업 시각.
+  prune.latestTime = () => {
+    const local = latestBackupTime(backupDir), saved = nasOn() ? Date.parse(remote.state().latest_at ?? 0) || null : null;
+    return local && saved ? Math.max(local, saved) : local ?? saved;
+  };
   return prune;
 }

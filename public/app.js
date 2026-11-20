@@ -883,7 +883,8 @@ document.addEventListener('click',async event=>{
     if(action==='bulk-clear'){bulkMode.selected.clear();updateBulkUI();return;}
     if(action==='bulk-cancel'){bulkMode=null;await renderView();return;}
     if(action==='bulk-delete'){await deleteBulkSelection();return;}
-    if(action==='backup-create'){await api('/backups',{method:'POST',body:{}});await renderBackups();toast('백업을 저장했습니다. 목록에서 다운로드할 수 있습니다.');return;}
+    if(action==='backup-create'){const made=await api('/backups',{method:'POST',body:{}});await renderBackups();toast(made.nas?'백업을 만들었습니다. 지금 NAS로 옮기는 중입니다(11GB 기준 약 15분).':'백업을 저장했습니다. 목록에서 다운로드할 수 있습니다.');return;}
+    if(action==='backup-storage'){backupStorageDialog();return;}
     if(action==='backup-restore'){backupRestoreDialog();return;}
     if(await meetings.action(action,id,button))return;
     if(await drafts.action(action,id,button))return;
@@ -912,7 +913,9 @@ document.addEventListener('submit',async event=>{
   const form=event.target;if(!form.id)return;event.preventDefault();const submit=form.querySelector('button[type="submit"],button:not([type])');const originalSubmitText=submit?.textContent;const errorBox=form.querySelector('.error')??document.querySelector('#dialog-error');if(errorBox)errorBox.textContent='';if(submit){submit.disabled=true;if(form.id==='installation-form')submit.textContent='저장 중…';else if(['upload-form','manual-form','installation-upload','meeting-upload','draft-upload'].includes(form.id))submit.textContent='업로드 중…';}
   try{
     const values=Object.fromEntries(new FormData(form));
+    if(form.id==='backup-storage-form'){const saved=await api('/backup-storage',{method:'PUT',body:{dir:values.dir}});modal.close();await renderBackups();toast(saved.nas?`NAS 백업 위치를 저장했습니다${saved.free?` (NAS 여유 ${backupSize(saved.free)})`:''}. 이 PC의 백업을 NAS로 옮기기 시작합니다.`:'백업을 이 PC에만 저장합니다.');return;}
     if(form.id==='backup-restore-form'){
+      if(state.backups.find(row=>row.name===values.name)?.location==='nas'&&submit)submit.textContent='NAS에서 백업을 받는 중…';
       const previous=await (await fetch('/api/health',{cache:'no-store'})).json();
       const started=await api('/backups/'+encodeURIComponent(values.name)+'/restore',{method:'POST',body:{confirm:values.name}});
       modal.close();
@@ -1216,13 +1219,20 @@ async function manualMoveDialog(id){
 function backupSize(bytes){return bytes>=1073741824?(bytes/1073741824).toFixed(2)+' GB':bytes>=1048576?(bytes/1048576).toFixed(1)+' MB':(bytes/1024).toFixed(1)+' KB';}
 async function renderBackups(){
  const result=await api('/backups');if(state.view!=='backups')return;
- state.backups=result.backups;
- const actions='<div class="head-actions"><button class="primary" data-action="backup-create">＋ 지금 백업</button><button data-action="backup-restore" '+(state.backups.length?'':'disabled')+'>복구</button></div>';
- document.querySelector('#content').innerHTML=pageHead('BACKUP & RESTORE','백업/복구','포털 자료 전체의 백업을 만들고 이전 시점으로 복구하세요.',actions)+`<section class="panel"><div class="panel-head"><h2>저장된 백업 <small>${state.backups.length}개</small></h2></div>${state.backups.length?`<div class="table-wrap"><table><thead><tr><th>백업 시점</th><th>파일 이름</th><th>크기</th><th>받기</th></tr></thead><tbody>${state.backups.map(row=>`<tr><td>${fmt(row.created_at)}</td><td>${esc(row.name)}</td><td>${backupSize(row.size)}</td><td><a href="/api/backups/${encodeURIComponent(row.name)}/download" download="${esc(row.name)}">다운로드</a></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty"><h3>저장된 백업이 없습니다</h3><p>지금 백업을 눌러 첫 백업을 만드세요.</p></div>'}</section><p class="help-line">백업에는 계정·설치·자료·자산·업무일지와 첨부파일이 포함됩니다. 목록은 이 PC의 backups 폴더에 저장된 파일입니다. 복구하면 선택한 시점 이후의 변경 사항이 되돌아가고, 복구 직전 상태는 별도 백업으로 남습니다.</p>`;
- document.querySelector('#content').insertAdjacentHTML('beforeend','<p class="help-line">백업은 한국 날짜 기준 오늘·어제·그제 3일치만, 하루 최근 3건까지 보관하고 나머지는 자동 삭제됩니다(최대 9건). 복구 직전 백업도 건수에 포함됩니다.</p>');
+ state.backups=result.backups;state.backupStorage=result.storage??{};
+ const st=state.backupStorage;
+ const actions='<div class="head-actions"><button class="primary" data-action="backup-create">＋ 지금 백업</button><button data-action="backup-restore" '+(state.backups.length?'':'disabled')+'>복구</button><button data-action="backup-storage">저장 위치</button></div>';
+ const where=row=>row.location==='nas'?'NAS':st.nas?(st.uploading===row.name?'이 PC · NAS로 옮기는 중':'이 PC · NAS로 옮길 예정'):'이 PC';
+ const storageLine=st.nas?`<div class="backup-storage"><strong>저장 위치: NAS</strong> <span>${esc(st.host)} · ${esc(st.dir)}</span>${st.uploading?`<span class="muted"> · NAS로 옮기는 중: ${esc(st.uploading)}</span>`:''}${st.last_upload_at?`<span class="muted"> · 마지막으로 옮긴 시각 ${fmt(st.last_upload_at)}</span>`:''}${st.error?`<p class="error">NAS 백업 오류: ${esc(st.error)}${st.error_at?` (${fmt(st.error_at)})`:''} — 백업은 이 PC에 남겨 두고 10분마다 다시 보냅니다.</p>`:''}</div>`:'<div class="backup-storage"><strong>저장 위치: 이 PC</strong> <span>(포털 폴더의 backups)</span></div>';
+ document.querySelector('#content').innerHTML=pageHead('BACKUP & RESTORE','백업/복구','포털 자료 전체의 백업을 만들고 이전 시점으로 복구하세요.',actions)+`<section class="panel"><div class="panel-head"><h2>저장된 백업 <small>${state.backups.length}개</small></h2></div>${storageLine}${state.backups.length?`<div class="table-wrap"><table><thead><tr><th>백업 시점</th><th>파일 이름</th><th>크기</th><th>위치</th><th>받기</th></tr></thead><tbody>${state.backups.map(row=>`<tr><td>${fmt(row.created_at)}</td><td>${esc(row.name)}</td><td>${backupSize(row.size)}</td><td>${where(row)}</td><td><a href="/api/backups/${encodeURIComponent(row.name)}/download" download="${esc(row.name)}"${row.location==='nas'?' title="포털이 NAS에서 받아 온 뒤 내려받기가 시작됩니다(시간이 걸립니다)."':''}>다운로드</a></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty"><h3>저장된 백업이 없습니다</h3><p>지금 백업을 눌러 첫 백업을 만드세요.</p></div>'}</section><p class="help-line">백업에는 계정·설치·자료·자산·업무일지와 첨부파일이 포함됩니다. ${st.nas?'백업은 이 PC에서 만든 뒤 NAS로 보내고, 크기와 SHA-256이 같은지 확인한 다음 이 PC의 파일을 지웁니다. NAS에 있는 백업을 다운로드·복구하면 포털이 먼저 NAS에서 받아 오므로 시간이 걸립니다.':'목록은 이 PC의 backups 폴더에 저장된 파일입니다.'} 복구하면 선택한 시점 이후의 변경 사항이 되돌아가고, 복구 직전 상태는 별도 백업으로 남습니다.</p>`;
+ document.querySelector('#content').insertAdjacentHTML('beforeend','<p class="help-line">백업은 한국 날짜 기준 오늘·어제·그제 3일치만, 하루 최근 3건까지 보관하고 나머지는 자동 삭제됩니다(최대 9건, NAS 포함). 복구 직전 백업도 건수에 포함됩니다.</p>');
+}
+function backupStorageDialog(){
+ const st=state.backupStorage??{};
+ openDialog('백업 저장 위치',`<form id="backup-storage-form"><label>NAS 백업 폴더 (NAS의 전체 경로)<input name="dir" value="${esc(st.dir??'')}" maxlength="500" placeholder="/srv/dev-disk-by-uuid-…/1.DYKIM/DYKIM'S PORTAL" autocomplete="off"></label><p class="help-line">설정 &gt; NAS 연동의 SSH(포털 전용 키)로 NAS에 보냅니다. 저장하기 전에 그 폴더를 만들고 쓸 수 있는지 확인합니다. 비우고 저장하면 예전처럼 이 PC의 backups 폴더에만 저장합니다.</p><div class="form-actions"><button type="button" data-action="close">취소</button><button class="primary">저장</button></div></form>`);
 }
 function backupRestoreDialog(){
- openDialog('백업 시점 복구',`<form id="backup-restore-form"><label>복구할 백업 *<select name="name" required><option value="">백업을 선택하세요</option>${state.backups.map(row=>`<option value="${esc(row.name)}">${fmt(row.created_at)} · ${esc(row.name)} · ${backupSize(row.size)}</option>`).join('')}</select></label><p class="help-line">선택한 시점 이후 변경 사항은 되돌아갑니다. 복구 직전 상태를 새 백업으로 저장한 뒤 서비스를 다시 연결합니다. 복구 후 다시 로그인해야 할 수 있습니다.</p><div class="form-actions"><button type="button" data-action="close">취소</button><button class="danger">선택한 시점으로 복구</button></div></form>`);
+ openDialog('백업 시점 복구',`<form id="backup-restore-form"><label>복구할 백업 *<select name="name" required><option value="">백업을 선택하세요</option>${state.backups.map(row=>`<option value="${esc(row.name)}">${fmt(row.created_at)} · ${esc(row.name)} · ${backupSize(row.size)}</option>`).join('')}</select></label><p class="help-line">선택한 시점 이후 변경 사항은 되돌아갑니다. 복구 직전 상태를 새 백업으로 저장한 뒤 서비스를 다시 연결합니다. 복구 후 다시 로그인해야 할 수 있습니다.${state.backups.some(row=>row.location==='nas')?' NAS에 있는 백업은 포털이 먼저 NAS에서 받아 오므로 11GB 기준 약 15분이 더 걸립니다.':''}</p><div class="form-actions"><button type="button" data-action="close">취소</button><button class="danger">선택한 시점으로 복구</button></div></form>`);
 }
 async function waitForRestore(restoreId,previousInstance){
  document.querySelector('#content').innerHTML=statusHead('RESTORE IN PROGRESS','복구 진행 중','백업을 적용하고 포털을 다시 연결하고 있습니다.')+'<section class="panel"><div class="empty" role="status"><h3>복구 중입니다</h3><p>이 화면을 닫지 말고 잠시 기다려 주세요. 백업 파일이 클수록 시간이 걸립니다.</p></div></section>';

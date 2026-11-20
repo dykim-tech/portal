@@ -384,3 +384,8 @@ button.ph-cal-day{position:relative;width:100%;min-width:0;padding:0;border:1px 
 @media(max-width:720px){.ph-wrap,.ph-content{width:calc(100% - 32px)}.ph-title strong{font-size:1.25rem}.ph-logo{width:40px;height:40px;font-size:1.25rem}.ph-util button{font-size:.8125rem;padding:6px}
 .ph-nav-row{overflow-x:auto}.ph-nav .ph-home,.ph-menu-button{padding:14px 12px;font-size:.9375rem}.ph-nav-link{padding:6px 12px;font-size:.8125rem;margin-right:4px}.ph-sub{position:fixed;left:16px;right:16px;top:auto}
 .ph-hero h1{font-size:2rem}.ph-hero-row{padding:32px 0;grid-template-columns:1fr}.ph-memo-grid{grid-template-columns:1fr}.ph-search{flex-direction:column}.ph-search button{padding:12px;justify-content:center}.ph-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.ph-result-grid{grid-template-columns:1fr}.ph-section-head{flex-direction:column;align-items:flex-start;gap:4px}}
+
+/* 백업 저장 위치(2026-11-20) */
+.backup-storage{padding:10px 18px;border-bottom:1px solid var(--line,#e5e7eb);font-size:13px;line-height:1.6;}
+.backup-storage .muted{color:var(--muted,#6b7280);}
+.backup-storage .error{margin:6px 0 0;}

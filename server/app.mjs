@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { openDatabase, transaction, scanDeadlines } from './db.mjs';
 import { listing } from './listing.mjs';
 import { registerBackups, recoverInterruptedRestore } from './backups.mjs';
+import { createNasBackupStore } from './nas-backup.mjs';
 import { initializeActivity, recordMutation, scanMissing, scanMonthly, activityForUser, activityUnread, readActivity } from './activity.mjs';
 import { initializeProjects, registerProjects } from './projects.mjs';
 import { registerOperations } from './operations.mjs';
@@ -354,7 +355,8 @@ export function createPortal(options = {}) {
   registerHolidays(app, { db, fetchImpl: 'holidayFetch' in options ? options.holidayFetch : globalThis.fetch });
   purgeOrphanChunks(db);
   registerReports(app, { db });
-  const pruneBackups = registerBackups(app, { db, backupDir, requireRole, maintenance, onRestore: options.onRestore });
+  const nasBackup = createNasBackupStore({ db, dataDir, sshPath: options.nasBackupSsh, spawnImpl: options.nasBackupSpawn });
+  const pruneBackups = registerBackups(app, { db, backupDir, requireRole, maintenance, onRestore: options.onRestore, remote: nasBackup });
   app.use('/api',(_req,_res,next)=>next(fail(404,'요청한 기능을 찾을 수 없습니다.')));
   for (const dir of ['build','cmaps','standard_fonts','wasm']) app.use('/vendor/pdfjs/'+dir, express.static(resolve(dirname(fileURLToPath(import.meta.url)), '../node_modules/pdfjs-dist',dir)));
   app.use(express.static(resolve(dirname(fileURLToPath(import.meta.url)),'../public'),{etag:true}));
@@ -376,6 +378,6 @@ export function createPortal(options = {}) {
     if(today!==lastDailyScan){scanMissing(db);scanMonthly(db);lastDailyScan=today;}
   };
   tick();
-  return { app, db, tokenPath, tick, pruneBackups, instanceId, maintenance, selfCheck };
+  return { app, db, tokenPath, tick, pruneBackups, syncBackups: pruneBackups.sync, latestBackupTime: pruneBackups.latestTime, instanceId, maintenance, selfCheck };
 }
 

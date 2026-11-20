@@ -1,5 +1,5 @@
 import { createPortal } from './app.mjs';
-import { createBackup, prepareRestoreSource, restoreDatabaseFile, latestBackupTime, cleanBackupFiles } from './backups.mjs';
+import { createBackup, prepareRestoreSource, restoreDatabaseFile, cleanBackupFiles } from './backups.mjs';
 import { existsSync, renameSync, rmSync, statSync, statfsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { recordActivity } from './activity.mjs';
@@ -89,7 +89,7 @@ let autoBackupRunning = false, autoBackupSkipLogged = 0;
 async function autoBackup() {
   if (autoBackupRunning || restoring || process.env.AUTO_BACKUP === 'off') return;
   try { if (!portal.db.prepare('SELECT 1 FROM users LIMIT 1').get()) return; } catch { return; } // 첫 관리자 생성 전에는 백업하지 않는다.
-  const latest = latestBackupTime(backupDir);
+  const latest = portal.latestBackupTime(); // 이 PC와 NAS(백업 저장 위치를 정했을 때) 중 가장 최근
   if (latest && Date.now() - latest < AUTO_BACKUP_INTERVAL) return;
   try {
     const size = statSync(join(dataDir, 'portal.sqlite')).size, disk = statfsSync(existsSync(backupDir) ? backupDir : dataDir);
@@ -103,6 +103,7 @@ async function autoBackup() {
     const saved = await createBackup(portal.db, backupDir);
     console.log('Automatic backup saved:', saved.name);
     recordActivity(portal.db, { scope: 'backups', action: 'auto-backup', title: '백업/복구 · 자동 백업 완료', detail: saved.name, key: `auto-backup:${saved.name}` });
+    portal.syncBackups(true); // NAS 저장 위치가 있으면 바로 NAS로 옮긴다
   } catch (error) { console.error('Automatic backup failed', error); }
   finally { autoBackupRunning = false; }
 }
@@ -111,6 +112,7 @@ const timer = setInterval(() => {
   try {
     portal.tick();
     portal.pruneBackups();
+    portal.syncBackups(); // 10분마다: 옮기지 못한 백업을 NAS로 다시 보내고 NAS의 오래된 백업을 정리
     databaseCheck();
     checkpointWal();
     portal.selfCheck?.runIfCodeChanged();
