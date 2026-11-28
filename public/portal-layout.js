@@ -12,6 +12,7 @@ export function portalIcon(name, size = 28) {
     work: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5h6v2M3 12h18"/>',
     library: '<path d="M3 7h7l2 2h9v10H3z"/><path d="M3 7V5h6l2 2"/>',
     installations: '<path d="M14 6l4 4-8 8H6v-4z"/><path d="M12 8l4 4"/>',
+    products: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
     todos: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12l3 3 5-6"/>',
     projects: '<path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/>',
     items: '<path d="M4 8l8-4 8 4-8 4z"/><path d="M4 8v8l8 4 8-4V8"/>',
@@ -57,7 +58,7 @@ export function portalShellHtml({ user, roleLabel }) {
   <main class="content ph-content" id="content"></main></div>`;
 }
 
-const tiles = [['meetings', '회의 기록·결정 사항'], ['drafts', '기안 작성·메일 발송'], ['work', '고객별 업무일지'], ['library', '매뉴얼·링크·파일'], ['installations', '설치 이력·엔지니어'], ['todos', '오늘의 할 일 메모']];
+const tiles = [['meetings', '회의 기록·결정 사항'], ['drafts', '기안 작성·메일 발송'], ['work', '고객별 업무일지'], ['library', '매뉴얼·링크·파일'], ['installations', '설치 이력·엔지니어'], ['products', '제품·라이선스 관리'], ['todos', '오늘의 할 일 메모']];
 // chips: 첫 화면 '자주 쓰는 메뉴'(관리자가 설정에서 체크, 포털 전체) [id, 이름, 외부 주소 여부]
 export function portalHeroHtml({ user, d, names, shown, chips = [] }) {
   const today = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'long' }).format(new Date());
