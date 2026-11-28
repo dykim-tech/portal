@@ -24,7 +24,7 @@ export function portalIcon(name, size = 28) {
 // 가로 메뉴 묶음. 메뉴 id는 기존 메뉴(app.js shell의 menus)와 같고, 표시 설정에서 숨긴 메뉴는 빠진다.
 export const portalGroups = [
   ['업무', ['meetings', 'drafts', 'work', 'todos']],
-  ['설치·자산', ['installations', 'projects', 'items']],
+  ['설치·자산', ['installations', 'projects', 'items', 'products']],
   ['자료·리포트', ['library', 'reports']],
   ['바로가기', ['tools', 'outlook', 'nas']],
 ];

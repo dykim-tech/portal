@@ -2,6 +2,7 @@ import { createExtras } from './extras.js';
 import { createManagement } from './management.js';
 import { createMeetings } from './meetings.js';
 import { createDrafts } from './drafts.js';
+import { createProducts } from './products.js';
 import { notificationHtml } from './notifications.js';
 import { layoutMode, setLayoutMode, portalShellHtml, portalNavHtml, portalHeroHtml, portalSearch, portalCalendarHtml, seoulToday, kindView, portalNotesHtml, noteTime } from './portal-layout.js';
 import { orderedMenuIds, moveMenuId, visibleMenuIds } from './navigation.js';
@@ -201,7 +202,7 @@ function authPage(setup){
   else {emailField.closest('label').outerHTML=loginField;root.querySelector('.auth-note').textContent='기존 계정은 이전 이메일의 @ 앞부분을 아이디로 입력하세요. 아이디가 겹치면 관리자에게 확인해 주세요.';}
 }
 function shell(){
-  const menus=[['dashboard','대시보드'],['meetings','회의록'],['drafts','업무기안'],['installations','설치관리'],['projects','프로젝트 관리'],['library','자료 관리'],['items','자산 관리'],['todos','TO-DO List'],['work','업무관리'],['reports','리포트'],['tools','도구'],['outlook','Mail'],['gracecns','GRACECNS'],['nas','NAS'],['settings','설정']];
+  const menus=[['dashboard','대시보드'],['meetings','회의록'],['drafts','업무기안'],['installations','설치관리'],['projects','프로젝트 관리'],['items','자산 관리'],['products','제품 관리'],['library','자료 관리'],['todos','TO-DO List'],['work','업무관리'],['reports','리포트'],['tools','도구'],['outlook','Mail'],['gracecns','GRACECNS'],['nas','NAS'],['settings','설정']];
   sidebarMenus=menus;
   hiddenMenus=Array.isArray(state.user.hidden_menus)?state.user.hidden_menus.filter(id=>id!=='settings'):[];
   const defaults=sidebarMenus.map(([view])=>view);
@@ -260,13 +261,13 @@ function toggleSidebar(){
 // 사용자 관리·백업/복구·운영관리·사용량 관리는 설정 안의 관리자 메뉴이므로 해당 화면에서는 메뉴의 '설정'을 강조한다.
 const settingsChildViews=['users','backups','operations','usage'];
 function navView(){return settingsChildViews.includes(state.view)?'settings':state.view;}
-function updateNav(){document.querySelectorAll('.ph-menu').forEach(menu=>menu.classList.toggle('active',menu.dataset.views.split(' ').includes(navView())));document.querySelector('.layout')?.setAttribute('data-current-view',state.view);document.querySelectorAll('[data-view]').forEach(b=>{const menu=b.closest('nav')||b.classList.contains('sidebar-link');const current=menu?b.dataset.view===navView():b.dataset.view===state.view;b.classList.toggle('active',current);if(menu)b.setAttribute('aria-current',current?'page':'false');});const count=document.querySelector('#nav-count');if(count){count.textContent=state.unread;count.hidden=!state.unread;}const bread=document.querySelector('#breadcrumb');if(bread)bread.textContent={dashboard:'대시보드',meetings:'회의록',drafts:'업무기안',installations:'설치관리',projects:'프로젝트 관리',library:'자료 관리',items:'자산 관리',todos:'TO-DO List',work:'업무관리',reports:'리포트',notifications:'알림',users:'설정 / 사용자 관리',backups:'설정 / 백업/복구',operations:'설정 / 운영관리',usage:'설정 / 사용량 관리',tools:'도구',settings:'설정'}[state.view];const back=document.querySelector('[data-action="view-back"]');if(back)back.disabled=historyIndex===0&&state.view==='dashboard';}
+function updateNav(){document.querySelectorAll('.ph-menu').forEach(menu=>menu.classList.toggle('active',menu.dataset.views.split(' ').includes(navView())));document.querySelector('.layout')?.setAttribute('data-current-view',state.view);document.querySelectorAll('[data-view]').forEach(b=>{const menu=b.closest('nav')||b.classList.contains('sidebar-link');const current=menu?b.dataset.view===navView():b.dataset.view===state.view;b.classList.toggle('active',current);if(menu)b.setAttribute('aria-current',current?'page':'false');});const count=document.querySelector('#nav-count');if(count){count.textContent=state.unread;count.hidden=!state.unread;}const bread=document.querySelector('#breadcrumb');if(bread)bread.textContent={dashboard:'대시보드',meetings:'회의록',drafts:'업무기안',installations:'설치관리',projects:'프로젝트 관리',library:'자료 관리',items:'자산 관리',products:'제품 관리',todos:'TO-DO List',work:'업무관리',reports:'리포트',notifications:'알림',users:'설정 / 사용자 관리',backups:'설정 / 백업/복구',operations:'설정 / 운영관리',usage:'설정 / 사용량 관리',tools:'도구',settings:'설정'}[state.view];const back=document.querySelector('[data-action="view-back"]');if(back)back.disabled=historyIndex===0&&state.view==='dashboard';}
 async function refreshCount(){const result=await api('/notifications');state.unread=result.unread;updateNav();return result;}
 // 다른 화면(새 화면 미리보기 등)에서 /#view=drafts 처럼 들어오면 그 화면을 연다(2026-10-28). 주소의 #은 바로 지운다.
-const linkableViews=new Set(['dashboard','meetings','drafts','installations','projects','library','items','todos','work','reports','tools','notifications','settings','users','backups','operations','usage']);
+const linkableViews=new Set(['dashboard','meetings','drafts','installations','projects','products','library','items','todos','work','reports','tools','notifications','settings','users','backups','operations','usage']);
 function linkedView(){const view=/^#view=([a-z]+)$/.exec(location.hash)?.[1];if(location.hash)history.replaceState(history.state,'',location.pathname+location.search);return linkableViews.has(view)?view:null;}
 async function signedIn(user){state.user=user;state.view=linkedView()??'dashboard';historyIndex=0;historyGuarded=false;shell();await renderView();await refreshCount();clearInterval(pollTimer);pollTimer=setInterval(()=>{if(state.user)refreshCount().catch(()=>{});},60000);}
-async function renderView(){if(bulkMode&&bulkMode.view!==state.view)bulkMode=null;updateNav();if(state.view==='items')await renderItems();else if(state.view==='users')await showUsers();else if(state.view==='backups')await renderBackups();else if(state.view==='operations')await management.renderOperations();else if(state.view==='usage')await management.renderUsage();else if(state.view==='tools')renderTools();else if(state.view==='projects')await management.renderProjects();else if(state.view==='notifications')await renderNotifications();else if(state.view==='dashboard')await renderDashboard();else if(state.view==='installations')await renderInstallations();else if(state.view==='library')await renderLibrary();else if(state.view==='todos')await extras.renderTodos();else if(state.view==='work')await extras.renderWork();else if(state.view==='reports')await extras.renderReports();else if(state.view==='meetings')await meetings.renderMeetings();else if(state.view==='drafts')await drafts.renderDrafts();else renderSettings();}
+async function renderView(){if(bulkMode&&bulkMode.view!==state.view)bulkMode=null;updateNav();if(state.view==='items')await renderItems();else if(state.view==='products')await products.render();else if(state.view==='users')await showUsers();else if(state.view==='backups')await renderBackups();else if(state.view==='operations')await management.renderOperations();else if(state.view==='usage')await management.renderUsage();else if(state.view==='tools')renderTools();else if(state.view==='projects')await management.renderProjects();else if(state.view==='notifications')await renderNotifications();else if(state.view==='dashboard')await renderDashboard();else if(state.view==='installations')await renderInstallations();else if(state.view==='library')await renderLibrary();else if(state.view==='todos')await extras.renderTodos();else if(state.view==='work')await extras.renderWork();else if(state.view==='reports')await extras.renderReports();else if(state.view==='meetings')await meetings.renderMeetings();else if(state.view==='drafts')await drafts.renderDrafts();else renderSettings();}
 async function renderItems(){
   await extras.loadCategories('items');
   const result=await api('/items?'+new URLSearchParams({...state.filters,...listingQuery('items',state.page)}));
@@ -336,6 +337,8 @@ function labelWidth(header){const label=header.querySelector('.sort-heading')??h
 // 표가 들어 있는 영역의 너비가 바뀌면(창 크기, 왼쪽 메뉴·고객 목록 접기) 저장된 열 너비를 다시 맞춘다.
 const columnFitObserver=typeof ResizeObserver==='function'?new ResizeObserver(entries=>{for(const entry of entries){const table=entry.target.querySelector(':scope > table.columns-sized');if(table?._columnWidths&&!table.classList.contains('column-resizing'))applyColumnWidths(table,table._columnWidths);}}):null;
 function enableColumnResize(table,kind){
+  // 제품 표는 모든 열을 한 화면에 보여 주도록 고정 비율로 배치한다.
+  if(table?.classList.contains('product-table'))return;
   const headRow=table?.tHead?.rows[0];if(!headRow)return;
   const headers=[...headRow.cells];if(headers.length<2)return;
   const missing=headers.slice(0,-1).filter(header=>columnKey(header)&&!header.classList.contains('select-cell')&&!header.querySelector(':scope > .column-resizer'));
@@ -889,6 +892,7 @@ document.addEventListener('click',async event=>{
     if(await meetings.action(action,id,button))return;
     if(await drafts.action(action,id,button))return;
     if(await management.action(action,id,button))return;
+    if(await products.action(action,id))return;
     if(await extras.action(action,id,button))return;
     if(await featureAction(action,id,button))return;
     if(action==='new-item'||action==='item')await itemDialog(id);
@@ -906,7 +910,7 @@ document.addEventListener('click',async event=>{
     if(action==='refresh-notifications')await renderNotifications();
   }catch(error){if(modal.open)document.querySelector('#dialog-error').textContent=error.message;else toast(error.message);}
 });
-document.addEventListener('change',async event=>{const quickBox=event.target.closest('input[data-quick-menu]');if(quickBox){const ids=[...document.querySelectorAll('input[data-quick-menu]')].filter(box=>box.checked).map(box=>box.dataset.quickMenu);try{await saveQuickMenus(ids);}catch(error){quickBox.checked=!quickBox.checked;toast('자주 쓰는 메뉴를 저장하지 못했습니다. '+error.message);}return;}const menuBox=event.target.closest('input[data-menu-visible]');if(menuBox){const id=menuBox.dataset.menuVisible,next=menuBox.checked?hiddenMenus.filter(item=>item!==id):[...hiddenMenus,id];try{await saveHiddenMenus(next);}catch(error){menuBox.checked=!menuBox.checked;toast('메뉴 표시를 저장하지 못했습니다. '+error.message);}document.querySelector(`input[data-menu-visible="${id}"]`)?.focus();return;}const todo=event.target.closest('input[data-todo-toggle]');if(todo){try{await extras.toggleTodo(todo);}catch(error){todo.checked=!todo.checked;toast(error.message);}return;}try{if(await meetings.change(event.target))return;if(drafts.change(event.target))return;if(await management.change(event.target))return;}catch(error){toast(error.message);}const select=event.target.closest('select[data-page-size]');if(!select)return;const kind=select.dataset.pageSize,size=Number(select.value);if(!allowedPageSizes.includes(size)||!tableState[kind])return;try{tableState[kind].size=size;try{localStorage.setItem('portal-page-size-'+kind,String(size));}catch{}resetListingPage(kind);await renderView();}catch(error){toast(error.message);}});
+document.addEventListener('change',async event=>{const quickBox=event.target.closest('input[data-quick-menu]');if(quickBox){const ids=[...document.querySelectorAll('input[data-quick-menu]')].filter(box=>box.checked).map(box=>box.dataset.quickMenu);try{await saveQuickMenus(ids);}catch(error){quickBox.checked=!quickBox.checked;toast('자주 쓰는 메뉴를 저장하지 못했습니다. '+error.message);}return;}const menuBox=event.target.closest('input[data-menu-visible]');if(menuBox){const id=menuBox.dataset.menuVisible,next=menuBox.checked?hiddenMenus.filter(item=>item!==id):[...hiddenMenus,id];try{await saveHiddenMenus(next);}catch(error){menuBox.checked=!menuBox.checked;toast('메뉴 표시를 저장하지 못했습니다. '+error.message);}document.querySelector(`input[data-menu-visible="${id}"]`)?.focus();return;}const todo=event.target.closest('input[data-todo-toggle]');if(todo){try{await extras.toggleTodo(todo);}catch(error){todo.checked=!todo.checked;toast(error.message);}return;}try{if(await meetings.change(event.target))return;if(drafts.change(event.target))return;if(await management.change(event.target))return;if(await products.change(event.target))return;}catch(error){toast(error.message);}const select=event.target.closest('select[data-page-size]');if(!select)return;const kind=select.dataset.pageSize,size=Number(select.value);if(!allowedPageSizes.includes(size)||!tableState[kind])return;try{tableState[kind].size=size;try{localStorage.setItem('portal-page-size-'+kind,String(size));}catch{}resetListingPage(kind);await renderView();}catch(error){toast(error.message);}});
 document.addEventListener('change',async event=>{if(event.target.id!=='library-folder-picker'||!event.target.files.length)return;const input=event.target,picked=folderPickerItems(input.files),target=features.uploadTarget!==undefined?features.uploadTarget:features.folder??null;features.uploadTarget=undefined;try{await uploadLibraryTree(picked,target);}catch(error){toast(error.message);}finally{input.value='';}});
 document.addEventListener('change',event=>{const box=event.target.closest('input[data-bulk-id]');if(!box||!bulkMode)return;if(box.checked)bulkMode.selected.add(box.dataset.bulkId);else bulkMode.selected.delete(box.dataset.bulkId);updateBulkUI();});
 document.addEventListener('submit',async event=>{
@@ -926,6 +930,7 @@ document.addEventListener('submit',async event=>{
     if(await meetings.submit(form,values))return;
     if(await drafts.submit(form,values))return;
     if(await management.submit(form,values))return;
+    if(await products.submit(form,values))return;
     if(await extras.submit(form,values))return;
     if(await featureSubmit(form,values))return;
     if(form.id==='draft-contacts-form'){const contacts=String(values.contacts??'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean).map(line=>{const at=line.indexOf(',');return at<0?{email:line,name:''}:{email:line.slice(0,at).trim(),name:line.slice(at+1).trim()};});const saved=await api('/draft-contacts',{method:'PUT',body:{contacts}});modal.close();toast(`업무기안 메일 계정 ${saved.contacts.length}개를 저장했습니다.`);return;}
@@ -957,6 +962,7 @@ const closePdf=async()=>{const doc=pdfDoc;pdfDoc=null;if(!doc)return;try{await (
 const features={installationPage:1,installationFilters:{},installation:null,folder:null,libraryPage:1,libraryQuery:'',expandedFolders:new Set()};
 const extras=createExtras({api,esc,state,features,canEdit,openDialog,input,toast,fmt,pageHead,renderItems,renderInstallations,renderView,modal,labels,listingQuery,decorateListing});
 const management=createManagement({api,esc,state,canEdit,openDialog,input,toast,fmt,pageHead,modal,renderView});
+const products=createProducts({api,esc,state,canEdit,openDialog,input,toast,modal});
 const meetings=createMeetings({api,esc,state,canEdit,openDialog,input,toast,fmt,modal});
 const drafts=createDrafts({api,esc,state,canEdit,openDialog,input,toast,fmt,modal});
 applyTheme();

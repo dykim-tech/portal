@@ -1,4 +1,4 @@
-# DYKIM Portal - Outlook mail helper (draft mails).
+# DYKIM Portal - Outlook mail helper (draft and license reminder mails).
 # The portal server runs in the background (no desktop session) and cannot drive Outlook itself.
 # This helper runs in the signed-in user's session (scheduled task at logon, see windows-outlook-mailer-install.ps1):
 #   1) <DataDir>\mailer\outbox\mail-<id>\job.json  -> send with this PC's Outlook,
@@ -8,7 +8,8 @@
 param(
     [string]$DataDir = (Join-Path $PSScriptRoot '..\data'),
     [int]$IntervalSeconds = 20,
-    [switch]$Once
+    [switch]$Once,
+    [switch]$WatchParent
 )
 $ErrorActionPreference = 'Stop'
 $DataDir = [IO.Path]::GetFullPath($DataDir)
@@ -23,6 +24,20 @@ function Write-Log([string]$message) {
         if ((Test-Path -LiteralPath $LogPath) -and (Get-Item -LiteralPath $LogPath).Length -gt 1MB) { Move-Item -LiteralPath $LogPath -Destination ($LogPath + '.old') -Force }
         [IO.File]::AppendAllText($LogPath, ('[' + (Get-Date).ToString('s') + '] ' + $message + "`r`n"), $Utf8)
     } catch {}
+}
+$launcherPid = 0
+$launcherStart = $null
+if ($WatchParent) {
+    $self = Get-CimInstance Win32_Process -Filter "ProcessId = $PID"
+    $launcherPid = [int]$self.ParentProcessId
+    $launcher = Get-Process -Id $launcherPid -ErrorAction Stop
+    if ($launcher.ProcessName -ne 'wscript') { throw 'Unexpected Outlook helper launcher.' }
+    $launcherStart = $launcher.StartTime
+}
+function Test-Launcher {
+    if (-not $WatchParent) { return $true }
+    $running = Get-Process -Id $launcherPid -ErrorAction SilentlyContinue
+    return [bool]($running -and $running.StartTime -eq $launcherStart)
 }
 function Write-JsonFile([string]$path, $value) {
     $temp = $path + '.tmp'
@@ -73,7 +88,7 @@ function Send-Job([string]$dir) {
             }
             $mail.Send()
             $result = @{ ok = $true; sent_at = (Iso (Get-Date)); account = '' }
-            Write-Log ("sent mail-" + $job.id + ' ' + $job.subject + ' (attempt ' + $attempt + ')')
+            Write-Log ('sent ' + (Split-Path $dir -Leaf) + ' ' + $job.subject + ' (attempt ' + $attempt + ')')
             break
         } catch {
             $result = @{ ok = $false; error = ('Outlook send failed: ' + $_.Exception.Message) }
@@ -90,7 +105,7 @@ function Send-Job([string]$dir) {
 
 function Invoke-Outbox {
     foreach ($d in (Get-ChildItem -LiteralPath $Outbox -Directory -ErrorAction SilentlyContinue)) {
-        if ($d.Name -notmatch '^mail-\d+$') { continue }
+        if ($d.Name -notmatch '^(mail|license)-\d+$') { continue }
         $dir = $d.FullName
         if (Test-Path -LiteralPath (Join-Path $dir 'result.json')) { continue }
         if (Test-Path -LiteralPath (Join-Path $dir 'job.json')) { Send-Job $dir; continue }
@@ -104,6 +119,7 @@ function Invoke-Outbox {
 
 Write-Log ('helper started, data folder ' + $DataDir)
 while ($true) {
+    if (-not (Test-Launcher)) { Write-Log 'launcher stopped; helper exiting'; break }
     $beat = @{ at = (Iso (Get-Date)); pid = $PID; account = ''; error = '' }
     try {
         Invoke-Outbox
@@ -114,5 +130,10 @@ while ($true) {
     }
     try { Write-JsonFile (Join-Path $Root 'heartbeat.json') $beat } catch {}
     if ($Once) { break }
-    Start-Sleep -Seconds $IntervalSeconds
+    $remaining = $IntervalSeconds
+    while ($remaining -gt 0 -and (Test-Launcher)) {
+        $sleep = [Math]::Min(2, $remaining)
+        Start-Sleep -Seconds $sleep
+        $remaining -= $sleep
+    }
 }

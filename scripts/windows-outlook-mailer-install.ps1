@@ -12,14 +12,16 @@ if ($Remove) {
     Write-Output "$taskName removed."
     exit 0
 }
-$script = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'windows-outlook-mailer.ps1'))
+$script = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'windows-outlook-mailer-hidden.vbs'))
 $data = [IO.Path]::GetFullPath($DataDir)
 if (-not (Test-Path -LiteralPath $script)) { throw "Helper script not found: $script" }
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $script + '" -DataDir "' + $data + '"')
+$existing = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+if ($existing -and $existing.State -eq 'Running') { Stop-ScheduledTask -TaskName $taskName -ErrorAction Stop }
+$action = New-ScheduledTaskAction -Execute (Join-Path $env:WINDIR 'System32\wscript.exe') -Argument ('//B //Nologo "' + $script + '" "' + $data + '"')
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
-Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Sends DYKIM Portal draft approval mails through Outlook and tracks read receipts.' -Force | Out-Null
+Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Sends DYKIM Portal draft and license reminder mails through Outlook without opening a console window.' -Force | Out-Null
 Start-ScheduledTask -TaskName $taskName
 Write-Output "$taskName registered for $user and started (data folder: $data)."
