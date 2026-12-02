@@ -23,6 +23,7 @@ test('product registration, filtering, editing and read-only access',async()=>{
   assert.equal(row.management_no,'GCNS-MA-001');assert.equal(row.license_status,'new');
   const second=await request('/products','POST',{...product,name:'서버',license_status:'ended'});
   assert.equal(second.data.product.management_no,'GCNS-MA-002');
+  assert.equal((await request('/dashboard')).data.counts.products,2);
   assert.equal((await request('/products?license_status=ended')).data.total,1);
   assert.equal((await request('/products?license_status=new')).data.total,1);
   assert.equal((await request('/products/options')).data.products.length,2);
@@ -60,6 +61,7 @@ test('product registration, filtering, editing and read-only access',async()=>{
   const formulaCsv=await fetch(base+'/api/products/export.csv?q='+encodeURIComponent('CSV 확인'),{headers:{Cookie:cookie}}).then(response=>response.text());
   assert.match(formulaCsv,/"'=SUM\(1,2\)"/);
   assert.equal(formula.data.product.management_no,'GCNS-MA-003');
+  assert.equal((await request('/dashboard')).data.counts.products,3);
   assert.equal((await request('/users','POST',{name:'조회자',username:'viewer',email:'viewer@example.test',role:'viewer',password:'test-password-1234'})).status,201);
   const login=await request('/auth/login','POST',{username:'viewer',password:'test-password-1234'});
   cookie=login.headers.get('set-cookie').split(';')[0];

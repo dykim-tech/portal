@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { transaction } from './db.mjs';
 
 export const LICENSE_MAIL_RECIPIENT='dykim@gracecns.com';
-const offsets=[7,3,0];
+export const LICENSE_MAIL_OFFSETS=[30,15,7,3];
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const seoulDate=now=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
 const addDays=(day,days)=>new Date(Date.parse(day+'T00:00:00Z')+days*86400000).toISOString().slice(0,10);
@@ -18,7 +19,7 @@ export function initializeLicenseMail(db){
   id INTEGER PRIMARY KEY,
   product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
   license_end TEXT NOT NULL,
-  days_before INTEGER NOT NULL CHECK(days_before IN (7,3,0)),
+  days_before INTEGER NOT NULL CHECK(days_before BETWEEN 0 AND 365),
   send_on TEXT NOT NULL,
   recipient TEXT NOT NULL,
   subject TEXT NOT NULL,
@@ -27,12 +28,38 @@ export function initializeLicenseMail(db){
   UNIQUE(product_id,license_end,days_before)
  );
  CREATE INDEX IF NOT EXISTS license_reminders_status ON license_reminders(status,id);`);
+ const schema=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='license_reminders'").get()?.sql??'';
+ if(/CHECK\s*\(\s*days_before\s+IN\s*\(\s*7\s*,\s*3\s*,\s*0\s*\)\s*\)/i.test(schema))transaction(db,()=>{
+  db.exec(`CREATE TABLE license_reminders_next (
+   id INTEGER PRIMARY KEY,
+   product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+   license_end TEXT NOT NULL,
+   days_before INTEGER NOT NULL CHECK(days_before BETWEEN 0 AND 365),
+   send_on TEXT NOT NULL,
+   recipient TEXT NOT NULL,
+   subject TEXT NOT NULL,
+   status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','sent','failed','canceled')),
+   error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, sent_at TEXT,
+   UNIQUE(product_id,license_end,days_before)
+  );
+  INSERT INTO license_reminders_next SELECT * FROM license_reminders;
+  DROP TABLE license_reminders;
+  ALTER TABLE license_reminders_next RENAME TO license_reminders;
+  CREATE INDEX license_reminders_status ON license_reminders(status,id);`);
+ });
 }
 
 export function createLicenseMailer({db,dataDir}){
  const outbox=join(dataDir,'mailer','outbox');
  const folder=id=>join(outbox,`license-${id}`);
  const rows=db.prepare('SELECT * FROM license_reminders WHERE product_id=? AND license_end=? ORDER BY days_before DESC');
+ for(const reminder of db.prepare("SELECT id FROM license_reminders WHERE status='queued' AND days_before NOT IN (30,15,7,3)").all()){
+  const dir=folder(reminder.id),job=join(dir,'job.json');
+  if(existsSync(join(dir,'job.sending')))continue;
+  if(existsSync(job))try{renameSync(job,join(dir,'job.canceled'));}catch{continue;}
+  db.prepare("UPDATE license_reminders SET status='canceled' WHERE id=?").run(reminder.id);
+  rmSync(dir,{recursive:true,force:true});
+ }
  function remindersFor(product){return product.license_end?rows.all(product.id,product.license_end):[];}
  function writeJob(reminder,product){
   const final=folder(reminder.id);
@@ -59,9 +86,9 @@ export function createLicenseMailer({db,dataDir}){
  function queueDue(now=new Date()){
   if(!db.isOpen)return;
   const today=seoulDate(now),stamp=now.toISOString();
-  const candidates=offsets.flatMap(days=>db.prepare("SELECT * FROM products WHERE license_end=? AND license_status!='ended'").all(addDays(today,days)).map(product=>({product,days})));
+  const candidates=LICENSE_MAIL_OFFSETS.flatMap(days=>db.prepare("SELECT * FROM products WHERE license_end=? AND license_status!='ended'").all(addDays(today,days)).map(product=>({product,days})));
   for(const {product,days} of candidates){
-   const subject=`[라이선스 종료 안내] ${product.customer} · ${product.name} (${days===0?'당일':days+'일 전'})`.slice(0,240);
+   const subject=`[라이선스 종료 안내] ${product.customer} · ${product.name} (${days}일 전)`.slice(0,240);
    db.prepare('INSERT OR IGNORE INTO license_reminders(product_id,license_end,days_before,send_on,recipient,subject,created_at) VALUES(?,?,?,?,?,?,?)').run(product.id,product.license_end,days,today,LICENSE_MAIL_RECIPIENT,subject,stamp);
    db.prepare("UPDATE license_reminders SET status='queued',error='' WHERE product_id=? AND license_end=? AND days_before=? AND status='canceled'").run(product.id,product.license_end,days);
    const reminder=db.prepare('SELECT * FROM license_reminders WHERE product_id=? AND license_end=? AND days_before=?').get(product.id,product.license_end,days);
