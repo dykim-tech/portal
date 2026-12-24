@@ -67,7 +67,7 @@ export function portalHeroHtml({ user, d, names, shown, chips = [] }) {
   const tileHtml = tiles.filter(([id]) => visible.has(id)).map(([id, sub]) => `<button type="button" class="ph-tile" data-view="${id}">${portalIcon(id)}<strong>${esc(names.get(id))}</strong><small>${esc(sub)}</small></button>`).join('');
   return `<section class="ph-hero"><div class="ph-hero-row">
       <div class="ph-hero-text"><p class="ph-eyebrow">나의 업무를 잇는 작업 공간</p><h1>필요한 업무를,<br><span>한 곳에서 빠르게</span></h1>
-        <p class="ph-lead">${esc(user.name)}님, 오늘은 ${esc(today)}입니다. 미완료 할 일 <b>${d.openTodoCount}건</b>, 읽지 않은 알림 <b>${d.counts.unread}건</b>이 있습니다.</p>
+        <p class="ph-lead">${esc(user.name)}님, 오늘은 ${esc(today)}입니다. 읽지 않은 알림 <b>${d.counts.unread}건</b>이 있습니다.</p>
         <form class="ph-search" id="portal-search" role="search"><input name="q" maxlength="100" placeholder="포털 전체(기록 내용·자료·첨부 파일 이름)에서 찾아보세요" aria-label="포털 통합 검색"><button type="submit">검색 ${portalIcon('search', 20)}</button></form>
         <p class="ph-search-msg" id="portal-search-msg" role="status" aria-live="polite" hidden></p>
         ${chipHtml ? `<div class="ph-chips"><span>자주 쓰는 메뉴</span>${chipHtml}</div>` : ''}

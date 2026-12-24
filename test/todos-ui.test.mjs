@@ -6,18 +6,20 @@ test('TO-DO List has its own screen and work logs stay directly visible',async()
   const oldDocument=globalThis.document;
   const content={innerHTML:''},requests=[],dialogs=[];
   const field={closest:()=>({insertAdjacentHTML(){}})};
-  globalThis.document={querySelector(selector){
+  globalThis.document={querySelectorAll:()=>[],querySelector(selector){
     if(selector==='#content')return content;
     if(selector.startsWith('#work-filter'))return field;
     if(selector==='#content .classified-main table')return null;
     return null;
   }};
   const state={view:'todos',user:{name:'관리자'}};
-  const todos=[{id:5,title:'오늘 할 일',body:'내용',target_date:'2026-10-04',done:0},{id:6,title:'끝낸 메모',body:'완료한 내용',target_date:'2026-10-03',done:1,files:[{id:7,name:'완료자료.txt'}]}];
+  const sheet={sheet:{id:5,body:'오늘 할 일\n내용',version:1,files:[{id:9,name:'첨부자료.txt'}]},max:30000,
+    notes:[{id:8,title:'',body:'',locked:true,lock_title:'고객 정보',target_date:'2026-10-04',done:0,files:[]}],
+    done:[{id:6,title:'끝낸 메모',body:'완료한 내용',target_date:'2026-10-03',done:1,files:[{id:7,name:'완료자료.txt'}]}]};
   const api=async (path,options)=>{
     requests.push(path);
-    if(path==='/todos')return {todos,today_open:todos.filter(row=>!row.done).length};
-    if(path==='/todos/5'&&options?.method==='PATCH'){todos[0].done=1;return {todo:todos[0]};}
+    if(path==='/todo-sheet')return sheet;
+    if(path==='/todos/6/merge'&&options?.method==='POST'){sheet.sheet.body+='\n\n끝낸 메모\n완료한 내용';sheet.done=[];return {ok:true};}
     if(path==='/customers')return {customers:[]};
     if(path.startsWith('/work-logs?'))return {logs:[],total:0,page:1};
     if(path==='/work-products')return {products:[]};
@@ -30,25 +32,26 @@ test('TO-DO List has its own screen and work logs stay directly visible',async()
     assert.match(content.innerHTML,/오늘 할 일/);
     assert.match(content.innerHTML,/data-todo-field="body"/);
     assert.match(content.innerHTML,/오늘 할 일\n내용/);
-    assert.match(content.innerHTML,/class="done-board"/);
-    assert.match(content.innerHTML,/data-action="todo-open-done" data-id="6"/);
-    assert.doesNotMatch(content.innerHTML,/data-todo-id="6"/);
-    assert.doesNotMatch(content.innerHTML,/todo-search|todo-empty|할 일 검색/);
+    assert.match(content.innerHTML,/첨부자료.txt/);
+    assert.doesNotMatch(content.innerHTML,/done-board|todo-note|type="checkbox"/);
+    assert.match(content.innerHTML,/value="고객 정보"/);
+    assert.match(content.innerHTML,/data-action="todo-unlock" data-id="8"/);
+    assert.match(content.innerHTML,/지난 완료 1건 보기/);
+    assert.match(content.innerHTML,/id="todo-done" hidden/);
     await extras.action('todo-open-done','6',{dataset:{}});
     assert.match(dialogs[0].body,/완료한 내용/);
     assert.match(dialogs[0].body,/완료자료.txt/);
-    assert.match(dialogs[0].body,/data-action="todo-restore"/);
-    await extras.toggleTodo({checked:true,closest:()=>({dataset:{todoId:'5'}})});
-    assert.match(content.innerHTML,/data-action="todo-open-done" data-id="5"/);
-    assert.doesNotMatch(content.innerHTML,/data-todo-id="5"/);
-    assert.doesNotMatch(content.innerHTML,/data-action="todo-edit"|data-todo-field="title"/);
+    assert.match(dialogs[0].body,/data-action="todo-merge"/);
+    await extras.action('todo-merge','6',{dataset:{}});
+    assert.match(content.innerHTML,/내용\n\n끝낸 메모\n완료한 내용/);
+    assert.doesNotMatch(content.innerHTML,/지난 완료/);
     assert.equal(requests.some(path=>path.startsWith('/work-logs?')),false);
     requests.length=0;
     state.view='work';
     await extras.renderWork();
     assert.match(content.innerHTML,/<h1>고객관리<\/h1>/);
     assert.match(content.innerHTML,/업무일지/);
-    assert.doesNotMatch(content.innerHTML,/class="todo-grid"/);
-    assert.equal(requests.some(path=>path.startsWith('/todos?')),false);
+    assert.doesNotMatch(content.innerHTML,/class="todo-sheet"/);
+    assert.equal(requests.some(path=>path.startsWith('/todo')),false);
   }finally{globalThis.document=oldDocument;}
 });

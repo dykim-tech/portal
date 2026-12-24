@@ -24,7 +24,7 @@ const sources = [
     "it.id, it.name AS title, it.description AS body, it.asset_code || CASE WHEN it.location<>'' THEN ' · ' || it.location ELSE '' END AS sub", 'it.updated_at DESC'],
   // 잠긴 메모는 내용 대신 잠금 제목만 찾고 보여 준다.
   ['todos', 'TO-DO', 'todos', 'todos td', ["CASE WHEN td.lock_hash IS NULL THEN td.title || ' ' || td.body ELSE td.lock_title END"],
-    "td.id, CASE WHEN td.lock_hash IS NULL THEN coalesce(nullif(td.title,''), substr(trim(td.body),1,60)) ELSE '🔒 ' || td.lock_title END AS title, CASE WHEN td.lock_hash IS NULL THEN td.body ELSE '' END AS body, td.target_date || CASE WHEN td.done=1 THEN ' · 완료' ELSE '' END || CASE WHEN td.lock_hash IS NULL THEN '' ELSE ' · 잠김' END AS sub", 'td.target_date DESC, td.id DESC', 'td.user_id'],
+    "td.id, CASE WHEN td.is_sheet=1 THEN 'TO-DO List' WHEN td.lock_hash IS NULL THEN coalesce(nullif(td.title,''), substr(trim(td.body),1,60)) ELSE '🔒 ' || td.lock_title END AS title, CASE WHEN td.lock_hash IS NULL THEN td.body ELSE '' END AS body, CASE WHEN td.is_sheet=1 THEN '한 장 메모' ELSE td.target_date END || CASE WHEN td.done=1 THEN ' · 완료' ELSE '' END || CASE WHEN td.lock_hash IS NULL THEN '' ELSE ' · 잠김' END AS sub", 'td.is_sheet DESC, td.target_date DESC, td.id DESC', 'td.user_id', 'td.merged_into IS NULL'],
   ['events', '달력 일정', 'dashboard', 'calendar_events ev', ['ev.title'],
     "ev.id, ev.title, '' AS body, ev.event_date || CASE WHEN ev.event_time<>'' THEN ' ' || ev.event_time ELSE '' END AS sub, ev.event_date AS date", 'ev.event_date DESC, ev.event_time DESC', 'ev.user_id'],
   ['folders', '자료 폴더', 'library', 'folders f', ['f.name'],
