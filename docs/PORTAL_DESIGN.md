@@ -6,6 +6,7 @@
 
 - 메뉴에 **원격 지원**(`ezhelp`)을 추가했습니다. 포털형 화면에서는 가로 메뉴 오른쪽 끝 GRACECNS 왼쪽에 버튼으로, 기존 메뉴형에서는 메뉴 하나로 표시됩니다. 메뉴 표시·순서 설정을 그대로 따릅니다.
 - 누르면 `portal-ezhelp:` 주소로 이 PC에 설치된 ezHelpManager를 엽니다. 주소는 `scripts/windows-ezhelp-protocol.ps1`이 현재 Windows 사용자에게 등록합니다(관리자 권한 불필요, `-Remove`로 해제). 주소의 내용은 프로그램에 넘기지 않습니다.
+- Windows 관리자 권한 확인 창 없이 열려면 `scripts/windows-ezhelp-no-prompt.ps1`을 한 번 실행합니다(관리자 승인 1회). ezHelpManager만 가장 높은 권한으로 실행하는 작업 스케줄러 작업 `DYKIM Portal ezHelp`를 만들고, `portal-ezhelp:` 주소가 `scripts/windows-ezhelp-run-hidden.vbs`로 그 작업을 실행하게 바꿉니다. Windows의 확인 설정은 바꾸지 않습니다. 이 사용자 계정으로 실행 중인 다른 프로그램도 확인 없이 ezHelp를 열 수 있게 됩니다. `-Remove`로 되돌립니다.
 - 로그인은 ezHelp 창에서 직접 합니다. 포털은 ezHelp 계정 정보를 저장하지 않으며, 원격 이력을 가져오지 않습니다.
 
 ### 업무일지 단계별 작성 (2026-12-24)

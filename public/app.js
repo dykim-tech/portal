@@ -233,7 +233,7 @@ function launchPcApp(url,opening,failed){
 }
 function launchOutlook(){launchPcApp('portal-outlook:open','PC의 Outlook을 엽니다. 브라우저가 앱 열기를 물으면 허용하세요.','Outlook이 열리지 않았습니다. 페이지를 새로고침(Ctrl+F5)한 뒤 다시 누르세요. 그래도 안 되면 운영자 매뉴얼의 Mail 항목을 확인하세요.');}
 // 원격 지원 메뉴: 이 PC에 설치된 ezHelpManager를 연다(scripts/windows-ezhelp-protocol.ps1이 등록한 portal-ezhelp: 주소). 로그인은 ezHelp 창에서 직접 한다.
-function launchEzhelp(){launchPcApp('portal-ezhelp:open','ezHelp를 여는 중입니다.','ezHelp가 열리지 않았습니다. 페이지를 새로고침(Ctrl+F5)한 뒤 다시 누르세요. 그래도 안 되면 운영자 매뉴얼의 원격 지원 항목을 확인하세요.');}
+function launchEzhelp(){launchPcApp('portal-ezhelp:open','ezHelp를 여는 중입니다.','ezHelp 창이 보이지 않으면 작업 표시줄을 확인하세요. 열리지 않았다면 페이지를 새로고침(Ctrl+F5)한 뒤 다시 누르세요. 그래도 안 되면 운영자 매뉴얼의 원격 지원 항목을 확인하세요.');}
 // 왼쪽 메뉴 접기/펴기: 상단 왼쪽의 패널 버튼으로 전환하고, 이 브라우저에 상태를 기억한다.
 // 자료 관리 왼쪽 폴더 목록 접기/펴기(전체 메뉴와 같은 « » 버튼). 상태는 이 브라우저에 기억한다.
 const libraryTreeKey='portal-library-tree-collapsed';

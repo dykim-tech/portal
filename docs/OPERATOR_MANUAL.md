@@ -129,7 +129,8 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File '.\scripts\windows
 
 - 가로 메뉴 오른쪽(GRACECNS 왼쪽)의 **원격 지원**을 누르면 이 PC에 설치된 ezHelpManager 로그인 창이 열립니다. 로그인은 ezHelp 창에서 직접 하며, 포털은 ezHelp 계정 정보를 저장하지 않습니다.
 - 처음 한 번, ezHelp를 쓰는 PC마다 연결 주소를 등록합니다. PowerShell에서 프로젝트 폴더로 이동해 `powershell -ExecutionPolicy Bypass -File .\scripts\windows-ezhelp-protocol.ps1`을 실행합니다(관리자 권한 불필요). 해제는 같은 명령에 `-Remove`를 붙입니다.
-- 등록한 뒤 포털 페이지를 새로고침(**Ctrl+F5**)하고 누릅니다. 브라우저가 앱 열기를 물으면 **열기**를 누릅니다.
+- 등록한 뒤 포털 페이지를 새로고침(**Ctrl+F5**)하고 누릅니다. 브라우저가 앱 열기를 물으면 **항상 허용**을 체크하고 **열기**를 누릅니다.
+- 누를 때마다 Windows가 관리자 권한 확인 창을 띄우면, 같은 폴더에서 `powershell -ExecutionPolicy Bypass -File .\scripts\windows-ezhelp-no-prompt.ps1`을 한 번 실행하고 확인 창에서 **예**를 누릅니다. ezHelp만 확인 없이 관리자 권한으로 열리며, 다른 프로그램의 확인 창은 그대로입니다. 되돌리기는 같은 명령에 `-Remove`를 붙입니다.
 
 ### 4-1-3. NAS
 
