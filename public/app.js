@@ -54,7 +54,7 @@ async function saveHiddenMenus(next){
 const menuGroups={nas:[['nas-site','NAS','https://dykim-nas.duckdns.org/'],['nasadmin','OMV NAS 관리자','https://omv.dykim-nas.duckdns.org/'],['naslogin','LOGIN NAS 관리자','https://login.dykim-nas.duckdns.org/']]};
 const menuLinks=new Map(Object.values(menuGroups).flat().map(([id,,url])=>[id,url]));
 // 첫 화면 '자주 쓰는 메뉴' 칩(포털형): 관리자가 설정에서 체크한 메뉴(포털 전체). NAS 묶음은 하위 메뉴 3개로 고른다.
-function quickMenuCandidates(){const names=new Map(sidebarMenus);return sidebarMenuOrder.filter(id=>id!=='dashboard'&&id!=='settings').flatMap(id=>id==='nas'&&menuGroups.nas?menuGroups.nas.map(([child,label])=>[child,label,true,'nas']):[[id,names.get(id)??id,['outlook','gracecns'].includes(id),id]]);}
+function quickMenuCandidates(){const names=new Map(sidebarMenus);return sidebarMenuOrder.filter(id=>id!=='dashboard'&&id!=='settings').flatMap(id=>id==='nas'&&menuGroups.nas?menuGroups.nas.map(([child,label])=>[child,label,true,'nas']):[[id,names.get(id)??id,['outlook','ezhelp','gracecns'].includes(id),id]]);}
 function quickMenuChips(){const chosen=new Set(Array.isArray(state.user.quick_menus)?state.user.quick_menus:[]),shown=new Set(shownMenuOrder());return quickMenuCandidates().filter(([id,,,parent])=>chosen.has(id)&&shown.has(parent)).map(([id,label,external])=>[id,label,external]);}
 async function saveQuickMenus(ids){const saved=await api('/menu-settings/quick',{method:'PUT',body:{ids}});state.user.quick_menus=[...saved.ids];toast(`첫 화면 자주 쓰는 메뉴 ${saved.ids.length}개를 저장했습니다. 모든 사용자에게 적용됩니다.`);}
 function renderQuickMenuSettings(){const box=document.querySelector('#settings-quick-menus');if(!box)return;const chosen=new Set(state.user.quick_menus??[]),shown=new Set(shownMenuOrder());box.innerHTML=`<p class="help-line">체크한 메뉴가 포털형 첫 화면 검색창 아래 '자주 쓰는 메뉴'에 표시됩니다(표시 순서는 각자의 메뉴 순서를 따름). 숨긴 메뉴는 체크해도 표시되지 않습니다.</p><div class="quick-menu-options">${quickMenuCandidates().map(([id,label,external,parent])=>`<label class="quick-menu-option ${shown.has(parent)?'':'menu-off'}"><input type="checkbox" data-quick-menu="${esc(id)}" ${chosen.has(id)?'checked':''}> ${esc(label)}${external?' <small>↗</small>':''}${shown.has(parent)?'':' <small>(숨긴 메뉴)</small>'}</label>`).join('')}</div>`;}
@@ -202,7 +202,7 @@ function authPage(setup){
   else {emailField.closest('label').outerHTML=loginField;root.querySelector('.auth-note').textContent='기존 계정은 이전 이메일의 @ 앞부분을 아이디로 입력하세요. 아이디가 겹치면 관리자에게 확인해 주세요.';}
 }
 function shell(){
-  const menus=[['dashboard','대시보드'],['meetings','회의록'],['drafts','업무기안'],['installations','설치관리'],['projects','프로젝트 관리'],['items','자산 관리'],['products','제품 관리'],['library','자료 관리'],['todos','TO-DO List'],['work','고객관리'],['reports','리포트'],['tools','도구'],['outlook','Mail'],['gracecns','GRACECNS'],['nas','NAS'],['settings','설정']];
+  const menus=[['dashboard','대시보드'],['meetings','회의록'],['drafts','업무기안'],['installations','설치관리'],['projects','프로젝트 관리'],['items','자산 관리'],['products','제품 관리'],['library','자료 관리'],['todos','TO-DO List'],['work','고객관리'],['reports','리포트'],['tools','도구'],['outlook','Mail'],['ezhelp','원격 지원'],['gracecns','GRACECNS'],['nas','NAS'],['settings','설정']];
   sidebarMenus=menus;
   hiddenMenus=Array.isArray(state.user.hidden_menus)?state.user.hidden_menus.filter(id=>id!=='settings'):[];
   const defaults=sidebarMenus.map(([view])=>view);
@@ -221,16 +221,19 @@ function shell(){
 // Mail 메뉴(내부 이름 outlook)는 화면을 바꾸지 않고 이 PC에 설치된 Outlook을 연다(scripts/windows-outlook-protocol.ps1이 등록한 portal-outlook: 주소).
 // Chrome은 이 주소를 등록하기 전에 열어 둔 화면에서는 눌러도 아무 반응이 없다(새로고침하면 동작, Windows 실측).
 // Outlook이나 브라우저 확인 창이 뜨면 창의 초점이 옮겨 가므로, 2.5초 안에 초점이 그대로이면 새로고침을 안내한다.
-function launchOutlook(){
+function launchPcApp(url,opening,failed){
   let opened=false;const left=()=>{opened=true;};
   window.addEventListener('blur',left,{once:true});
-  window.location.href='portal-outlook:open';
-  toast('PC의 Outlook을 엽니다. 브라우저가 앱 열기를 물으면 허용하세요.');
+  window.location.href=url;
+  toast(opening);
   setTimeout(()=>{
     window.removeEventListener('blur',left);
-    if(!opened&&document.hasFocus())toast('Outlook이 열리지 않았습니다. 페이지를 새로고침(Ctrl+F5)한 뒤 다시 누르세요. 그래도 안 되면 운영자 매뉴얼의 Mail 항목을 확인하세요.');
+    if(!opened&&document.hasFocus())toast(failed);
   },2500);
 }
+function launchOutlook(){launchPcApp('portal-outlook:open','PC의 Outlook을 엽니다. 브라우저가 앱 열기를 물으면 허용하세요.','Outlook이 열리지 않았습니다. 페이지를 새로고침(Ctrl+F5)한 뒤 다시 누르세요. 그래도 안 되면 운영자 매뉴얼의 Mail 항목을 확인하세요.');}
+// 원격 지원 메뉴: 이 PC에 설치된 ezHelpManager를 연다(scripts/windows-ezhelp-protocol.ps1이 등록한 portal-ezhelp: 주소). 로그인은 ezHelp 창에서 직접 한다.
+function launchEzhelp(){launchPcApp('portal-ezhelp:open','PC의 ezHelp를 엽니다. 브라우저가 앱 열기를 물으면 허용하세요.','ezHelp가 열리지 않았습니다. 페이지를 새로고침(Ctrl+F5)한 뒤 다시 누르세요. 그래도 안 되면 운영자 매뉴얼의 원격 지원 항목을 확인하세요.');}
 // 왼쪽 메뉴 접기/펴기: 상단 왼쪽의 패널 버튼으로 전환하고, 이 브라우저에 상태를 기억한다.
 // 자료 관리 왼쪽 폴더 목록 접기/펴기(전체 메뉴와 같은 « » 버튼). 상태는 이 브라우저에 기억한다.
 const libraryTreeKey='portal-library-tree-collapsed';
@@ -831,6 +834,7 @@ document.addEventListener('click',async event=>{
   try{
     if(bulkMode?.deleting){toast('선택한 항목을 삭제하는 중입니다. 잠시 기다려 주세요.');return;}
     if(button.dataset.view==='outlook'){launchOutlook();return;}
+    if(button.dataset.view==='ezhelp'){launchEzhelp();return;}
     // GRACECNS 메뉴: 회사 홈페이지를 새 탭에서 바로 연다(포털 화면은 그대로).
     if(button.dataset.view==='gracecns'){window.open('http://gracecns.com/','_blank','noopener,noreferrer');return;}
     // NAS 묶음의 하위 메뉴(NAS·OMV NAS 관리자·LOGIN NAS 관리자): 각 주소를 새 탭에서 연다(포털 화면은 그대로).

@@ -34,18 +34,18 @@ const adminViews = [['users', '사용자 관리'], ['backups', '백업/복구'],
 // shown: 표시할 최상위 메뉴 id(순서 무관), names: id → 이름, nasLinks: NAS 묶음 하위 [id,label,url]
 export function portalNavHtml({ shown, names, nasLinks, admin }) {
   const visible = new Set(shown), grouped = new Set(portalGroups.flatMap(([, ids]) => ids));
-  const item = id => `<button type="button" data-view="${id}">${esc(names.get(id))}${['outlook', 'gracecns'].includes(id) ? ' <small>↗</small>' : ''}</button>`;
+  const item = id => `<button type="button" data-view="${id}">${esc(names.get(id))}${['outlook', 'ezhelp', 'gracecns'].includes(id) ? ' <small>↗</small>' : ''}</button>`;
   const groups = portalGroups.map(([title, ids]) => {
     const items = ids.filter(id => visible.has(id)).flatMap(id => id === 'nas' ? nasLinks.map(([child, label]) => `<button type="button" data-view="${child}">${esc(label)} <small>↗</small></button>`) : [item(id)]);
     return [title, items, ids];
   });
   // 묶음에 없는 새 메뉴는 '바로가기' 끝에 넣는다(설정 제외).
-  // GRACECNS는 묶음에서 빼서 가로 메뉴 오른쪽 끝에 따로 둔다(2026-10-30).
-  const extra = shown.filter(id => !grouped.has(id) && !['settings', 'dashboard', 'gracecns'].includes(id));
+  // GRACECNS(2026-10-30)와 원격 지원(2026-12-24)은 묶음에서 빼서 가로 메뉴 오른쪽 끝에 따로 둔다.
+  const extra = shown.filter(id => !grouped.has(id) && !['settings', 'dashboard', 'ezhelp', 'gracecns'].includes(id));
   if (extra.length) groups[3][1].push(...extra.map(item));
   groups.push([admin ? '관리' : '설정', [item('settings'), ...(admin ? adminViews.map(([id, label]) => `<button type="button" data-view="${id}">${label}</button>`) : [])], ['settings', ...adminViews.map(([id]) => id)]]);
   return `<button type="button" class="ph-home" data-view="dashboard">홈</button>` + groups.filter(([, items]) => items.length).map(([title, items, ids]) =>
-    `<div class="ph-menu" data-views="${ids.join(' ')}"><button type="button" class="ph-menu-button" aria-haspopup="true">${esc(title)}</button><div class="ph-sub">${items.join('')}</div></div>`).join('') + (visible.has('gracecns') ? `<button type="button" class="ph-nav-link" data-view="gracecns" title="새 탭에서 열기">${esc(names.get('gracecns'))} <small>↗</small></button>` : '');
+    `<div class="ph-menu" data-views="${ids.join(' ')}"><button type="button" class="ph-menu-button" aria-haspopup="true">${esc(title)}</button><div class="ph-sub">${items.join('')}</div></div>`).join('') + (visible.has('ezhelp') ? `<button type="button" class="ph-nav-link" data-view="ezhelp" title="이 PC의 ezHelp 열기">${esc(names.get('ezhelp'))} <small>↗</small></button>` : '') + (visible.has('gracecns') ? `<button type="button" class="ph-nav-link" data-view="gracecns" title="새 탭에서 열기">${esc(names.get('gracecns'))} <small>↗</small></button>` : '');
 }
 
 export function portalShellHtml({ user, roleLabel }) {

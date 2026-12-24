@@ -125,6 +125,12 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File '.\scripts\windows
 
 - 왼쪽·상단 메뉴의 **GRACECNS**를 누르면 회사 홈페이지 http://gracecns.com/ 이 새 탭에서 바로 열립니다. 포털 화면은 그대로 유지됩니다. 메뉴 위치는 **설정 → 메뉴 순서 편집**에서 바꿀 수 있습니다.
 
+### 4-1-2-1. 원격 지원 (ezHelp)
+
+- 가로 메뉴 오른쪽(GRACECNS 왼쪽)의 **원격 지원**을 누르면 이 PC에 설치된 ezHelpManager 로그인 창이 열립니다. 로그인은 ezHelp 창에서 직접 하며, 포털은 ezHelp 계정 정보를 저장하지 않습니다.
+- 처음 한 번, ezHelp를 쓰는 PC마다 연결 주소를 등록합니다. PowerShell에서 프로젝트 폴더로 이동해 `powershell -ExecutionPolicy Bypass -File .\scripts\windows-ezhelp-protocol.ps1`을 실행합니다(관리자 권한 불필요). 해제는 같은 명령에 `-Remove`를 붙입니다.
+- 등록한 뒤 포털 페이지를 새로고침(**Ctrl+F5**)하고 누릅니다. 브라우저가 앱 열기를 물으면 **열기**를 누릅니다.
+
 ### 4-1-3. NAS
 
 - 왼쪽·상단 메뉴의 **NAS**를 누르면 NAS 웹 화면 https://dykim-nas.duckdns.org/ 이 새 탭에서 열립니다. 포털 화면은 그대로 유지됩니다. NAS 로그인은 NAS 계정으로 합니다(포털은 NAS 계정 정보를 저장하지 않음).
