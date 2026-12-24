@@ -66,13 +66,13 @@ export function portalHeroHtml({ user, d, names, shown, chips = [] }) {
   const chipHtml = chips.map(([id, label, external]) => `<button type="button" data-view="${esc(id)}">${esc(label)}${external ? ' <small>↗</small>' : ''}</button>`).join('');
   const tileHtml = tiles.filter(([id]) => visible.has(id)).map(([id, sub]) => `<button type="button" class="ph-tile" data-view="${id}">${portalIcon(id)}<strong>${esc(names.get(id))}</strong><small>${esc(sub)}</small></button>`).join('');
   return `<section class="ph-hero"><div class="ph-hero-row">
-      <div class="ph-hero-text"><p class="ph-eyebrow">나의 업무를 잇는 작업 공간</p><h1>필요한 업무를,<br><span>한 곳에서 빠르게</span></h1>
-        <p class="ph-lead">${esc(user.name)}님, 오늘은 ${esc(today)}입니다. 읽지 않은 알림 <b>${d.counts.unread}건</b>이 있습니다.</p>
-        <form class="ph-search" id="portal-search" role="search"><input name="q" maxlength="100" placeholder="포털 전체(기록 내용·자료·첨부 파일 이름)에서 찾아보세요" aria-label="포털 통합 검색"><button type="submit">검색 ${portalIcon('search', 20)}</button></form>
-        <p class="ph-search-msg" id="portal-search-msg" role="status" aria-live="polite" hidden></p>
-        ${chipHtml ? `<div class="ph-chips"><span>자주 쓰는 메뉴</span>${chipHtml}</div>` : ''}
-        <section class="ph-notices" id="portal-notices" aria-label="공지 사항"></section></div>
+      <div class="ph-hero-text"><div><p class="ph-eyebrow">나의 업무를 잇는 작업 공간</p><h1>필요한 업무를,<br><span>한 곳에서 빠르게</span></h1>
+        <p class="ph-lead">${esc(user.name)}님, 오늘은 ${esc(today)}입니다. 읽지 않은 알림 <b>${d.counts.unread}건</b>이 있습니다.</p></div>
+        <div><form class="ph-search" id="portal-search" role="search"><input name="q" maxlength="100" placeholder="포털 전체(기록 내용·자료·첨부 파일 이름)에서 찾아보세요" aria-label="포털 통합 검색"><button type="submit">검색 ${portalIcon('search', 20)}</button></form>
+        <p class="ph-search-msg" id="portal-search-msg" role="status" aria-live="polite" hidden></p></div>
+        ${chipHtml ? `<div class="ph-chips"><span>자주 쓰는 메뉴</span>${chipHtml}</div>` : ''}</div>
       <aside class="ph-calendar" id="portal-calendar" aria-label="달력"><p class="muted">달력을 불러오는 중입니다.</p></aside>
+      <section class="ph-notices" id="portal-notices" aria-label="공지 사항"></section>
     </div></section>
     <section class="ph-results" id="portal-search-results" hidden></section>
     ${tileHtml ? `<section class="ph-section"><div class="ph-section-head"><h2>자주 찾는 메뉴</h2><p>메뉴를 누르면 해당 화면으로 이동합니다.</p></div><div class="ph-tiles">${tileHtml}</div></section>` : ''}
@@ -128,17 +128,25 @@ export function noticeWhen(n, today) {
   if (n.until > n.date) return `${short(n.date)} ~ ${short(n.until)}`;
   return ({ '-1': '어제', 0: '오늘', 1: '내일' }[away] ?? `${short(n.date)} (${weekdayNames[new Date(n.date + 'T00:00:00Z').getUTCDay()]})`) + (n.time ? ' ' + n.time : '');
 }
-export function portalNoticesHtml({ notices, today = seoulToday(), limit = 10, outlook = null, open = false, canEdit = false, closed = null }) {
-  const rows = (open ? notices : notices.slice(0, limit)).map(n => {
+// 연차 정보(설정에서 연결한 엑셀, 관리자 전용 /api/leave): 날짜와 관계없이 맨 위에 늘 한 줄로 보인다.
+function leaveNoticeHtml(leave) {
+  const days = n => n === null || n === undefined ? '—' : `${Math.round(n * 100) / 100}일`;
+  const saved = leave.saved_at ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit' }).format(new Date(leave.saved_at)).replace('-', '.') : '';
+  const text = leave.error ? `연차 정보를 읽지 못했습니다: ${esc(leave.error)}` : `잔여 <b>${days(leave.remaining_days)}</b> · 사용 ${days(leave.used_days)} · 연간 ${days(leave.annual_days)}${leave.year ? ` (${Number(leave.year)}년도)` : ''}`;
+  return `<li><span class="ph-notice-kind leave">연차</span><span class="ph-notice-text">${text}</span>${saved ? `<span class="ph-notice-when">엑셀 저장 ${esc(saved)}</span>` : ''}</li>`;
+}
+export function portalNoticesHtml({ notices, today = seoulToday(), limit = 10, outlook = null, leave = null, open = false, canEdit = false, closed = null }) {
+  const pinned = leave?.configured ? leaveNoticeHtml(leave) : '', total = notices.length + (pinned ? 1 : 0);
+  const rows = pinned + (open ? notices : notices.slice(0, limit - (pinned ? 1 : 0))).map(n => {
     const text = n.kind === 'event' ? `<span class="ph-notice-text">${esc(n.title)}</span>` : `<button type="button" class="ph-notice-text" data-action="dashboard-work" data-id="${Number(n.id)}" title="업무일지 열기">${esc(n.customer)} · ${esc(n.title)}</button>`;
     const when = n.kind === 'event' ? esc(noticeWhen(n, today)) : n.kind === 'log' ? '어제' : esc(n.date.slice(5).replace('-', '.'));
     return `<li><span class="ph-notice-kind ${n.kind}">${noticeKinds[n.kind]}</span>${text}<span class="ph-notice-when">${when}</span>${n.kind === 'issue' && canEdit ? `<button type="button" class="ph-notice-close" data-action="notice-issue" data-id="${Number(n.id)}" data-version="${Number(n.version)}" data-closed="1" aria-label="이슈 종료: ${esc(n.title)}">이슈 종료</button>` : ''}</li>`;
   }).join('');
   const checked = outlook?.at ? new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(outlook.at)) : '';
   const status = !outlook ? '' : outlook.stale ? `<span class="ph-notice-warn">Outlook 일정을 읽지 못하고 있습니다${checked ? ` (마지막 확인 ${esc(checked)})` : ''}</span>` : `<span>Outlook 일정 확인 ${esc(checked)}</span>`;
-  return `<div class="ph-notice-head"><h2>공지 사항 <b>${notices.length}건</b></h2>${status}</div>
+  return `<div class="ph-notice-head"><h2>공지 사항 <b>${total}건</b></h2>${status}</div>
     ${rows ? `<ul>${rows}</ul>` : '<p class="ph-notice-empty">공지할 내용이 없습니다.</p>'}
-    ${notices.length > limit ? `<button type="button" class="ph-notice-more" data-action="notice-more" aria-expanded="${open}">${open ? `${limit}줄만 보기` : `나머지 ${notices.length - limit}건 더 보기`}</button>` : ''}
+    ${total > limit ? `<button type="button" class="ph-notice-more" data-action="notice-more" aria-expanded="${open}">${open ? `${limit}줄만 보기` : `나머지 ${total - limit}건 더 보기`}</button>` : ''}
     ${closed ? `<p class="ph-notice-undo" role="status">이슈를 종료해 공지에서 내렸습니다. 고객관리 기록은 그대로 남습니다. <button type="button" data-action="notice-issue" data-id="${Number(closed.id)}" data-version="${Number(closed.version)}" data-closed="0">되돌리기</button></p>` : ''}`;
 }
 

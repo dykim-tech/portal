@@ -62,7 +62,7 @@ function renderQuickMenuSettings(){const box=document.querySelector('#settings-q
 const portalNotices={data:null,open:false,closed:null};
 function drawPortalNotices(){const box=document.querySelector('#portal-notices');if(box&&portalNotices.data)box.innerHTML=portalNoticesHtml({...portalNotices.data,open:portalNotices.open,closed:portalNotices.closed,canEdit:state.user.role!=='viewer'});}
 async function renderPortalNotices(){if(!document.querySelector('#portal-notices'))return;
-  try{portalNotices.data=await api('/notices');drawPortalNotices();}
+  try{const [notices,leave]=await Promise.all([api('/notices'),state.user.role==='admin'?api('/leave').catch(error=>({configured:true,error:error.message})):null]);portalNotices.data={...notices,leave};drawPortalNotices();}
   catch(error){const box=document.querySelector('#portal-notices');if(box)box.innerHTML=`<p class="ph-notice-empty">공지 사항을 불러오지 못했습니다: ${esc(error.message)}</p>`;}}
 setInterval(()=>{if(!document.hidden&&state.user)renderPortalNotices();},300_000);
 // 첫 화면 달력: 공휴일은 서버가 Google 공개 캘린더에서 받아 둔 목록(/api/holidays)을 쓴다.

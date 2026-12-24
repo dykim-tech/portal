@@ -103,5 +103,12 @@ test('notice panel: ten lines, more button, escaping and edit rights', () => {
   assert.equal(count(html), 10); assert.match(html, /나머지 2건 더 보기/); assert.match(html, /&lt;b&gt;이슈/); assert.match(html, /12\.01/); assert.match(html, /이슈 종료/);
   assert.equal(count(portalNoticesHtml({ notices, open: true })), 12);
   assert.doesNotMatch(portalNoticesHtml({ notices }), /이슈 종료/);
+  // 연차 정보는 다른 공지가 많아도 맨 위에 남고 10줄에 포함된다
+  const leave = { configured: true, year: 2026, annual_days: 15, used_days: 4.5, remaining_days: 10.5, saved_at: '2026-12-24T00:00:00Z' };
+  const pinned = portalNoticesHtml({ notices, leave });
+  assert.equal(count(pinned), 10); assert.match(pinned, /나머지 3건 더 보기/); assert.match(pinned, /13건/);
+  assert.match(pinned, /<ul><li><span class="ph-notice-kind leave">연차<\/span><span class="ph-notice-text">잔여 <b>10\.5일<\/b> · 사용 4\.5일 · 연간 15일 \(2026년도\)/); assert.match(pinned, /엑셀 저장 12\.24/);
+  assert.match(portalNoticesHtml({ notices: [], leave: { configured: true, error: '<파일 없음>' } }), /연차 정보를 읽지 못했습니다: &lt;파일 없음/);
+  assert.doesNotMatch(portalNoticesHtml({ notices, leave: { configured: false } }), /연차/);
   assert.match(portalNoticesHtml({ notices: [], outlook: { at: null, stale: true } }), /Outlook 일정을 읽지 못하고 있습니다/);
 });
