@@ -178,25 +178,38 @@ export function createExtras(ctx) {
   const shortCustomerName = c => { const parent = parentCustomer(c); return parent && c.name.startsWith(parent.name + ' ') ? c.name.slice(parent.name.length + 1) : c.name; };
   const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
   const options = (entries, selected) => entries.map(([key, label]) => `<option value="${esc(key)}" ${String(selected ?? '') === String(key) ? 'selected' : ''}>${esc(label)}</option>`).join('');
+  // 하위 고객이 있는 고객은 이름 앞의 + / − 로 펼치고 접는다. 다른 고객을 고르면 그 묶음을 한 번 펼치고, 그 뒤 접은 상태는 유지한다.
+  const openCustomers = new Set();
+  let revealedCustomer = null;
+  const customerToggle = c => { const open = openCustomers.has(c.id), label = `${c.name} 하위 고객 ${open ? '접기' : '펼치기'}`; return `<button type="button" class="customer-toggle" data-action="work-customer-expand" data-id="${c.id}" aria-expanded="${open}" aria-label="${esc(label)}" title="${open ? '접기' : '펼치기'}">${open ? '−' : '+'}</button>`; };
+  function toggleCustomer(id) {
+    openCustomers.has(id) ? openCustomers.delete(id) : openCustomers.add(id);
+    const button = document.querySelector(`#work-customers .customer-toggle[data-id="${id}"]`); if (!button) return;
+    button.outerHTML = customerToggle(customerById(id));
+    filterCustomers();
+    document.querySelector(`#work-customers .customer-toggle[data-id="${id}"]`).focus({ preventScroll: true });
+  }
   function customerSidebar() {
-    const selected = customerById(work.customer), openId = selected ? (parentCustomer(selected) ?? selected).id : null;
+    const selected = customerById(work.customer);
+    if (revealedCustomer !== work.customer) { revealedCustomer = work.customer; if (selected) openCustomers.add((parentCustomer(selected) ?? selected).id); }
     const link = (c, child, hidden, count, label) => `<button class="category-link ${child ? 'customer-child' : ''} ${selected?.id === c.id ? 'selected' : ''}" data-action="work-customer" data-id="${c.id}" data-find="${esc(c.name.toLowerCase())}" ${child ? `data-parent="${c.parent_id}"` : ''} ${hidden ? 'hidden' : ''}>${esc(label)} <small>${count}건</small></button>`;
     const rows = work.customers.filter(c => !parentCustomer(c)).map(c => {
       const kids = childCustomers(c.id), count = kids.reduce((sum, kid) => sum + kid.log_count, c.log_count);
-      return link(c, false, false, count, c.name + (kids.length ? ` (하위 ${kids.length})` : '')) + kids.map(kid => link(kid, true, openId !== c.id, kid.log_count, shortCustomerName(kid))).join('');
+      return `<div class="customer-row">${kids.length ? customerToggle(c) : ''}${link(c, false, false, count, c.name)}</div>` + kids.map(kid => link(kid, true, !openCustomers.has(c.id), kid.log_count, shortCustomerName(kid))).join('');
     }).join('');
     return `<aside class="classified-sidebar" id="work-customers"><div class="category-title side-title"><span>고객</span><button type="button" class="side-toggle" data-action="work-customers-toggle" aria-controls="work-customers" aria-expanded="true" aria-label="고객 목록 접기" title="고객 목록 접기">${chevron('left')}</button></div><input type="search" id="customer-find" class="customer-find" placeholder="고객 찾기" aria-label="고객 찾기" value="${esc(work.find)}"><button class="category-link ${work.customer === null ? 'selected' : ''}" data-action="work-customer">전체 고객</button>${rows}${canEdit() && work.customer ? `<div class="category-actions"><button class="small" data-action="customer-edit" data-id="${work.customer}">고객 정보 수정</button><button class="small danger" data-action="customer-delete" data-id="${work.customer}">고객 삭제</button></div>` : ''}</aside>`;
   }
-  // 찾는 동안에는 이름이 맞는 고객과 그 상위 고객을 보이고, 비우면 선택한 고객의 하위만 펼친다.
+  // 찾는 동안에는 이름이 맞는 고객과 그 상위 고객을 보이고, 비우면 + 로 펼친 고객의 하위만 보인다.
   function filterCustomers() {
     const box = document.querySelector('#customer-find'); if (!box) return;
     work.find = box.value;
-    const q = box.value.trim().toLowerCase(), selected = customerById(work.customer), openId = selected ? (parentCustomer(selected) ?? selected).id : null;
+    const q = box.value.trim().toLowerCase();
+    document.querySelector('#work-customers').classList.toggle('finding', Boolean(q));
     const buttons = [...document.querySelectorAll('#work-customers .category-link[data-id]')];
     const matched = new Set(buttons.filter(button => button.dataset.find.includes(q)).map(button => button.dataset.id));
     for (const button of buttons) {
       const { id, parent } = button.dataset, row = button.closest('.bulk-sidebar-row');
-      (row ?? button).hidden = q ? !(matched.has(id) || (parent ? matched.has(parent) : buttons.some(other => other.dataset.parent === id && matched.has(other.dataset.id)))) : !row && Boolean(parent) && Number(parent) !== openId;
+      (row ?? button).hidden = q ? !(matched.has(id) || (parent ? matched.has(parent) : buttons.some(other => other.dataset.parent === id && matched.has(other.dataset.id)))) : !row && Boolean(parent) && !openCustomers.has(Number(parent));
     }
   }
   function customerDetail(c) {
@@ -481,6 +494,7 @@ export function createExtras(ctx) {
       }
       return true;
     }
+    if (action === 'work-customer-expand') { toggleCustomer(Number(id)); return true; }
     if (action === 'work-customer') { work.customer = id ? Number(id) : null; work.page = 1; resetHistory(); await renderWork(); return true; }
     if (action === 'work-step') { goWorkStep(Number(id)); return true; }
     if (action === 'work-step-next' && work.step === 2 && pendingWorkProduct()) { await addWorkProduct(); return true; }

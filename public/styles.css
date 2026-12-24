@@ -401,7 +401,10 @@ button.ph-cal-day{position:relative;width:100%;min-width:0;padding:0;border:1px 
 /* 고객관리: 고객 목록과 날짜별 히스토리 (2026-12-24) */
 .category-link[hidden],.bulk-sidebar-row[hidden]{display:none}
 .customer-find{width:100%;margin:0 0 8px;padding:9px 12px;font-size:.8125rem}
-.category-link.customer-child{padding-left:28px}
+.customer-row{position:relative}#work-customers .category-link[data-action="work-customer"]{padding-left:36px}#work-customers .category-link.customer-child{padding-left:52px}
+.customer-toggle{position:absolute;z-index:1;left:6px;top:50%;display:grid;place-items:center;width:24px;height:24px;padding:0;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--green);font-size:1rem;line-height:1;transform:translateY(-50%)}
+:root[data-theme="dark"] .customer-detail{background:transparent}
+.finding .customer-toggle,.customer-row:has(.bulk-sidebar-row) .customer-toggle{display:none}
 .customer-target{display:grid;gap:6px;padding:16px 24px 0;font-size:.8125rem}
 .customer-history{padding:22px 24px 26px}
 .history-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:2px solid var(--ink)}
