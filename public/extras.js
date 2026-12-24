@@ -278,7 +278,8 @@ export function createExtras(ctx) {
   const WORK_SPINE = 46; // 쌓인 페이지 한 장이 보이는 너비(px)
   // 목록에서 지운 제품이라도 그 기록에 저장된 이름은 계속 고를 수 있게 한다.
   const productNames = current => { const names = [noProduct, ...work.products.map(row => row.name)]; return current && !names.includes(current) ? [...names, current] : names; };
-  const productOptions = current => options([['', work.selected?.id && !work.selected.product ? '미지정' : '제품을 선택하세요'], ...productNames(current).map(name => [name, name])], current);
+  const newProduct = '__new__';
+  const productOptions = current => options([['', work.selected?.id && !work.selected.product ? '미지정' : '제품을 선택하세요'], [newProduct, '+ 새 제품 추가'], ...productNames(current).map(name => [name, name])], current);
   const dayBefore = days => { const day = new Date(today() + 'T00:00:00Z'); day.setUTCDate(day.getUTCDate() - days); return day.toISOString().slice(0, 10); };
   function productManager() {
     return work.products.length ? work.products.map(row => `<li><span>${esc(row.name)}</span><button type="button" class="small danger" data-action="work-product-delete" data-id="${row.id}" aria-label="${esc(row.name)} 목록에서 삭제">삭제</button></li>`).join('') : '<li>등록된 제품 이름이 없습니다.</li>';
@@ -298,7 +299,7 @@ export function createExtras(ctx) {
     const panes = [
       `<h3>고객을 선택하세요</h3><p>고르면 바로 다음 화면으로 넘어갑니다.</p><input type="hidden" name="customer_id" value="${row.customer_id ?? ''}"><input type="search" id="work-customer-find" placeholder="고객 이름으로 찾기" aria-label="고객 이름으로 찾기" autocomplete="off"><div class="work-picks">${customers}<p class="work-picks-empty" hidden>찾는 고객이 없습니다.</p></div>`,
       `<h3>업무일을 선택하세요</h3><p>오늘 날짜가 먼저 들어가 있습니다.</p><div class="work-narrow"><input name="work_date" type="date" aria-label="업무일" value="${esc(row.work_date)}"><div class="work-days"><button type="button" data-action="work-pick-day" data-id="0">오늘</button><button type="button" data-action="work-pick-day" data-id="1">어제</button></div></div>`,
-      `<h3>제품을 선택하세요</h3><p>제품과 관계없는 업무는 "${noProduct}"을 고르세요.</p><div class="work-narrow"><select name="product" aria-label="제품">${productOptions(row.product)}</select><div class="work-product-new"><label>목록에 없는 제품 등록<input id="work-product-name" maxlength="150" placeholder="제품 이름" autocomplete="off"></label><button type="button" data-action="work-product-add">등록</button></div><details class="work-products"><summary>제품 이름 목록 정리</summary><p>목록에서 지워도 이미 작성한 기록의 제품은 바뀌지 않습니다.</p><ul>${productManager()}</ul></details></div>`,
+      `<h3>제품을 선택하세요</h3><p>제품과 관계없는 업무는 "${noProduct}"을 고르세요.</p><div class="work-narrow"><div class="work-product-row"><select name="product" aria-label="제품">${productOptions(row.product)}</select><button type="button" data-action="work-product-open" aria-controls="work-product-new" aria-expanded="false">+ 새 제품 추가</button></div><div class="work-product-new" id="work-product-new" hidden><label>새 제품 이름<input id="work-product-name" maxlength="150" placeholder="제품 이름" autocomplete="off"></label><button type="button" class="primary" data-action="work-product-add">추가하고 선택</button></div><details class="work-products"><summary>제품 이름 목록 정리</summary><p>목록에서 지워도 이미 작성한 기록의 제품은 바뀌지 않습니다.</p><ul>${productManager()}</ul></details></div>`,
       `<h3>내용 요약</h3><p>목록과 히스토리에 제목처럼 보이는 한 줄입니다.</p><input name="title" maxlength="150" aria-label="내용 요약" placeholder="한 줄로 요약" autocomplete="off" value="${esc(row.title)}">`,
       `<h3>내용 기록</h3><p>작업한 내용을 자세히 적습니다.</p><textarea class="work-content" name="content" maxlength="10000" aria-label="내용 기록">${esc(row.content)}</textarea>`,
       `<h3>이슈 기록</h3><p>${row.issue && !row.issue_content ? '지금 이슈로 표시된 기록입니다. 비워 두면 표시만 유지됩니다.' : '이슈가 있었을 때만 적으세요. 적으면 이슈로 표시되고, 비워 두면 일반 기록이 됩니다.'}</p><textarea class="work-content" name="issue_content" maxlength="10000" aria-label="이슈 기록" placeholder="증상, 원인, 조치 내용">${esc(row.issue_content)}</textarea>`
@@ -307,7 +308,14 @@ export function createExtras(ctx) {
     openDialog(id ? '업무일지 수정' : '업무일지 작성', `<form id="work-form" novalidate><p class="work-progress" aria-live="polite"></p><div class="work-book">${panes.map(page).join('')}</div><div class="error" role="alert"></div><div class="form-actions work-actions"><button type="button" data-action="work-step-prev">← 이전</button><button type="button" class="${id ? '' : 'primary'}" data-action="work-step-next">다음 →</button><button type="submit" class="primary">저장</button></div></form>`);
     const form = modal.querySelector('#work-form');
     form.addEventListener('input', updateWorkSteps);
-    form.elements.product.addEventListener('change', event => { if (event.target.value) goWorkStep(3); });
+    form.elements.product.dataset.chosen = form.elements.product.value;
+    form.elements.product.addEventListener('change', event => {
+      const select = event.target;
+      // '+ 새 제품 추가'는 제품이 아니므로 고르던 값으로 되돌리고 이름 입력 칸을 연다.
+      if (select.value === newProduct) { select.value = select.dataset.chosen; updateWorkSteps(); toggleWorkProductBox(true); return; }
+      select.dataset.chosen = select.value; toggleWorkProductBox(false);
+      if (select.value) goWorkStep(3);
+    });
     modal.querySelector('#work-customer-find').addEventListener('input', filterWorkPicks);
     form.addEventListener('keydown', event => {
       if (event.key !== 'Enter' || event.isComposing || event.target.tagName !== 'INPUT') return;
@@ -384,8 +392,17 @@ export function createExtras(ctx) {
     modal.querySelector('.work-picks-empty').hidden = buttons.some(button => !button.hidden);
   }
   function pickWorkCustomer(id) { modal.querySelector('#work-form').elements.customer_id.value = String(id); goWorkStep(1); }
+  function toggleWorkProductBox(open) {
+    const box = modal.querySelector('#work-product-new'), name = modal.querySelector('#work-product-name');
+    box.hidden = !open; modal.querySelector('[data-action="work-product-open"]').setAttribute('aria-expanded', String(open));
+    workMessage('');
+    if (open) name.focus({ preventScroll: true }); else name.value = '';
+  }
+  // 이름만 적고 추가하지 않은 채 넘어가면 적은 제품이 빠지므로 먼저 알려 준다.
+  const pendingWorkProduct = () => Boolean(modal.querySelector('#work-product-name')?.value.trim());
   function redrawWorkProducts(selected) {
-    modal.querySelector('#work-form').elements.product.innerHTML = productOptions(selected);
+    const select = modal.querySelector('#work-form').elements.product;
+    select.innerHTML = productOptions(selected); select.dataset.chosen = select.value;
     modal.querySelector('.work-products ul').innerHTML = productManager();
     updateWorkSteps();
   }
@@ -395,7 +412,7 @@ export function createExtras(ctx) {
     const { product } = await api('/work-products', { method: 'POST', body: { name } });
     work.products = (await api('/work-products')).products;
     if (!box.isConnected) return;
-    box.value = ''; redrawWorkProducts(product.name); goWorkStep(3);
+    toggleWorkProductBox(false); redrawWorkProducts(product.name); goWorkStep(3);
   }
   async function deleteWorkProduct(id) {
     const row = work.products.find(product => product.id === id);
@@ -466,9 +483,11 @@ export function createExtras(ctx) {
     }
     if (action === 'work-customer') { work.customer = id ? Number(id) : null; work.page = 1; resetHistory(); await renderWork(); return true; }
     if (action === 'work-step') { goWorkStep(Number(id)); return true; }
+    if (action === 'work-step-next' && work.step === 2 && pendingWorkProduct()) { await addWorkProduct(); return true; }
     if (action === 'work-step-next' || action === 'work-step-prev') { goWorkStep(work.step + (action === 'work-step-next' ? 1 : -1)); return true; }
     if (action === 'work-pick-customer') { pickWorkCustomer(Number(id)); return true; }
     if (action === 'work-pick-day') { const form = modal.querySelector('#work-form'); form.elements.work_date.value = dayBefore(Number(id)); goWorkStep(2); return true; }
+    if (action === 'work-product-open') { toggleWorkProductBox(modal.querySelector('#work-product-new').hidden); return true; }
     if (action === 'work-product-add') { await addWorkProduct(); return true; }
     if (action === 'work-product-delete') { await deleteWorkProduct(Number(id)); return true; }
     if (action === 'history-kind') { work.historyKind = id; work.historyLimit = 200; await refreshHistory(); return true; }
@@ -513,6 +532,7 @@ export function createExtras(ctx) {
     if (form.id === 'work-form') {
       const row = work.selected, bad = workStepError();
       if (bad) { showWorkStep(bad.step); throw new Error(bad.message); }
+      if (pendingWorkProduct()) { showWorkStep(2); throw new Error('새 제품 이름을 적었습니다. "추가하고 선택"을 누르거나 이름을 지워 주세요.'); }
       const { customer_id, work_date, product, title, content, issue_content } = values;
       await api('/work-logs' + (row.id ? '/' + row.id : ''), { method: row.id ? 'PUT' : 'POST', body: { customer_id: Number(customer_id), work_date, product, title, content, issue_content, version: row.version } });
       if (!row.id && work.customer !== null) resetHistory();
