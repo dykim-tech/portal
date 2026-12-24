@@ -442,13 +442,16 @@ button.ph-cal-day{position:relative;width:100%;min-width:0;padding:0;border:1px 
 .history-tools .history-delete{color:var(--danger)}
 @media(max-width:720px){.history-day{grid-template-columns:1fr}}
 /* 업무일지 단계별 작성(2026-12-24) */
-dialog:has(.work-steps){max-width:960px}
-.work-steps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-bottom:22px}
-.work-step{display:block;min-height:62px;padding:8px 12px;text-align:left;border-color:transparent;background:transparent}
-.work-step strong,.work-step small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.work-step small{margin-top:3px;min-height:1.3em;color:var(--muted);font-weight:400}
-.work-step.current{border-color:var(--green);background:var(--soft);color:var(--green)}.work-step:disabled{opacity:1;color:var(--muted);cursor:default}
-.work-window{overflow:hidden}.work-track{display:flex;transition:transform .26s ease-out}
-.work-pane{flex:0 0 100%;min-width:0;min-height:380px;padding:4px}.work-pane h3{margin:0;font-size:1.25rem}.work-pane>p{margin:6px 0 16px;color:var(--muted)}
+dialog:has(.work-book){max-width:1080px}
+.work-progress{margin:0 0 10px;text-align:right;color:var(--muted);font-size:.875rem}
+.work-book{container-type:inline-size;position:relative;height:480px;overflow:hidden;border-radius:10px}
+.work-page{position:absolute;top:0;bottom:0;left:var(--page-left);right:var(--page-right);overflow:hidden;border:1px solid var(--line);border-radius:10px;background:#f6faf8;box-shadow:-6px 0 16px rgba(23,43,41,.14);transition:left .34s cubic-bezier(.3,.7,.3,1),right .34s}
+.work-page.current{background:#fff}.work-page.unopened{box-shadow:none}
+.work-pane{height:100%;overflow-y:auto;padding:22px 24px}.work-page:not(.current) .work-pane{visibility:hidden}.work-pane h3{margin:0;font-size:1.25rem}.work-pane>p{margin:6px 0 16px;color:var(--muted)}
+.work-face{position:absolute;top:0;bottom:0;left:0;width:var(--face-width);display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px 0;overflow:hidden;border:0;border-radius:0;background:transparent;text-align:left;font-weight:400}.work-face[hidden]{display:none}.work-face:hover{background:var(--soft)}.work-face:focus-visible{outline-offset:-3px}
+.work-face b{color:var(--green)}.work-face strong,.work-face span{flex:none;writing-mode:vertical-rl;white-space:nowrap;font-size:.875rem}.work-face span{flex:1 1 0;min-height:0;overflow:hidden;text-overflow:ellipsis}
+.previous .work-face{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto 1fr;gap:10px 6px;align-items:start;padding:22px 18px}.previous .work-face strong,.previous .work-face span{writing-mode:horizontal-tb}.previous .work-face strong{color:var(--green);font-size:1rem}.previous .work-face span{grid-column:1/-1;max-height:100%;font-size:.9375rem;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+[data-theme=dark] .work-page{background:#17271f}[data-theme=dark] .work-page.current{background:#1d3027}
 .work-pane input,.work-pane select,.work-pane textarea{width:100%}.work-narrow{max-width:460px}
 .work-picks{height:270px;margin-top:10px;overflow-y:auto;border:1px solid var(--line);border-radius:8px}.work-picks-empty{padding:14px 16px;color:var(--muted)}
 .work-pick{display:block;width:100%;min-height:44px;padding:10px 14px;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent}.work-pick[hidden]{display:none}.work-pick:hover,.work-pick.selected{background:var(--soft)}.work-pick.selected{color:var(--green);font-weight:700}.work-pick-child{padding-left:34px}
@@ -458,5 +461,5 @@ dialog:has(.work-steps){max-width:960px}
 .work-actions [data-action="work-step-prev"]{margin-right:auto}.work-actions [hidden]{display:none}
 .work-view{margin:0}.work-view div{padding:12px 0;border-bottom:1px solid var(--line)}.work-view dt{color:var(--muted);font-size:.875rem}.work-view dd{margin:4px 0 0}
 .history-issue-note{margin-top:12px;padding:10px 14px;border-radius:8px;background:#fdf1f0}.history-issue-note strong{color:var(--danger);font-size:.875rem}[data-theme=dark] .history-issue-note{background:#3a2221}
-@media(max-width:720px){.work-steps{grid-template-columns:repeat(3,minmax(0,1fr))}.work-step{min-height:54px;padding:6px 8px}}
-@media(prefers-reduced-motion:reduce){.work-track{transition:none}}
+@media(max-width:720px){.work-book{height:auto;overflow:visible;display:grid;gap:4px}.work-page{position:relative;left:auto;right:auto;min-width:0;box-shadow:none;transition:none}.work-page.unopened,.work-page:not(.current) .work-pane{display:none}.work-pane{height:auto;min-height:330px;padding:16px}.work-face,.previous .work-face{position:static;display:flex;flex-direction:row;align-items:center;gap:8px;width:100%;min-height:44px;padding:8px 12px}.work-face strong,.work-face span,.previous .work-face span{writing-mode:horizontal-tb;font-size:.875rem;white-space:nowrap}.work-face span{flex:1;min-width:0}}
+@media(prefers-reduced-motion:reduce){.work-page{transition:none}}

@@ -409,10 +409,11 @@ export function createExtras(ctx) {
     const parentField = `<label class="full">상위 고객<select name="parent_id" ${hasChildren ? 'disabled' : ''}>${options([['', '없음 (상위 고객)'], ...parents.map(row => [row.id, row.name])], c.parent_id)}</select>${hasChildren ? '<small>하위 고객이 있어 다른 고객 아래로 묶을 수 없습니다.</small>' : ''}</label>`;
     openDialog(id ? '고객 정보 수정' : '고객 등록', `<form id="customer-form"><div class="form-grid">${input('name', '고객명 *', c.name, 'required maxlength="150"')}${input('contact', '연락처', c.contact, 'maxlength="200"')}${parentField}<label class="full">메모<textarea name="notes" maxlength="2000">${esc(c.notes)}</textarea></label>${id ? `<label class="checkbox-line full"><input name="active" type="checkbox" ${c.active ? 'checked' : ''}>사용 중</label>` : ''}</div><div class="form-actions"><button type="button" data-action="close">취소</button><button class="primary">저장</button></div></form>`);
   }
-  // 업무일지 단계별 작성(2026-12-24): 고객 > 업무일 > 제품 > 내용 요약 > 내용 기록 > 이슈 기록 순서로 왼쪽에서 오른쪽으로 진행한다.
+  // 업무일지 단계별 작성(2026-12-24): 고객 > 업무일 > 제품 > 내용 요약 > 내용 기록 > 이슈 기록 순서로 왼쪽에서 오른쪽으로 책장을 넘기듯 진행한다.
   const workSteps = ['고객', '업무일', '제품', '내용 요약', '내용 기록', '이슈 기록'];
   const workFields = ['customer_id', 'work_date', 'product', 'title', 'content', 'issue_content'];
   const noProduct = '제품 없음';
+  const WORK_SPINE = 46; // 쌓인 페이지 한 장이 보이는 너비(px)
   // 목록에서 지운 제품이라도 그 기록에 저장된 이름은 계속 고를 수 있게 한다.
   const productNames = current => { const names = [noProduct, ...work.products.map(row => row.name)]; return current && !names.includes(current) ? [...names, current] : names; };
   const productOptions = current => options([['', work.selected?.id && !work.selected.product ? '미지정' : '제품을 선택하세요'], ...productNames(current).map(name => [name, name])], current);
@@ -440,7 +441,8 @@ export function createExtras(ctx) {
       `<h3>내용 기록</h3><p>작업한 내용을 자세히 적습니다.</p><textarea class="work-content" name="content" maxlength="10000" aria-label="내용 기록">${esc(row.content)}</textarea>`,
       `<h3>이슈 기록</h3><p>${row.issue && !row.issue_content ? '지금 이슈로 표시된 기록입니다. 비워 두면 표시만 유지됩니다.' : '이슈가 있었을 때만 적으세요. 적으면 이슈로 표시되고, 비워 두면 일반 기록이 됩니다.'}</p><textarea class="work-content" name="issue_content" maxlength="10000" aria-label="이슈 기록" placeholder="증상, 원인, 조치 내용">${esc(row.issue_content)}</textarea>`
     ];
-    openDialog(id ? '업무일지 수정' : '업무일지 작성', `<form id="work-form" novalidate><div class="work-steps">${workSteps.map((label, index) => `<button type="button" class="work-step" data-action="work-step" data-id="${index}"><strong>${index + 1}. ${label}</strong><small></small></button>`).join('')}</div><div class="work-window"><div class="work-track">${panes.map((pane, index) => `<section class="work-pane" aria-label="${workSteps[index]}">${pane}</section>`).join('')}</div></div><div class="error" role="alert"></div><div class="form-actions work-actions"><button type="button" data-action="work-step-prev">← 이전</button><button type="button" class="${id ? '' : 'primary'}" data-action="work-step-next">다음 →</button><button type="submit" class="primary">저장</button></div></form>`);
+    const page = (body, index) => `<section class="work-page" aria-label="${workSteps[index]}"><div class="work-pane">${body}</div><button type="button" class="work-face" data-action="work-step" data-id="${index}" aria-label="${index + 1}단계 ${workSteps[index]}(으)로 이동"><b>${index + 1}</b><strong>${workSteps[index]}</strong><span></span></button></section>`;
+    openDialog(id ? '업무일지 수정' : '업무일지 작성', `<form id="work-form" novalidate><p class="work-progress" aria-live="polite"></p><div class="work-book">${panes.map(page).join('')}</div><div class="error" role="alert"></div><div class="form-actions work-actions"><button type="button" data-action="work-step-prev">← 이전</button><button type="button" class="${id ? '' : 'primary'}" data-action="work-step-next">다음 →</button><button type="submit" class="primary">저장</button></div></form>`);
     const form = modal.querySelector('#work-form');
     form.addEventListener('input', updateWorkSteps);
     form.elements.product.addEventListener('change', event => { if (event.target.value) goWorkStep(3); });
@@ -474,16 +476,25 @@ export function createExtras(ctx) {
     const form = modal.querySelector('#work-form'); if (!form) return;
     work.step = step; work.reached = Math.max(work.reached, step);
     workMessage('');
-    form.querySelector('.work-track').style.transform = `translateX(${-step * 100}%)`;
-    // 화면 밖 단계는 키보드로도 들어가지 않게 막는다.
-    [...form.querySelectorAll('.work-pane')].forEach((pane, index) => { pane.inert = index !== step; });
+    form.querySelector('.work-progress').textContent = `${workSteps.length}단계 중 ${step + 1}단계`;
+    // 책처럼 지난 페이지는 왼쪽 1/3 안에 쌓고, 이미 열어 본 뒤 페이지는 오른쪽 끝에 얇게 남긴다. 좁은 화면에서는 스타일이 위아래로 쌓는다.
+    [...form.querySelectorAll('.work-page')].forEach((page, index) => {
+      const past = index < step, later = index > step, opened = index <= work.reached;
+      const left = past ? `${index * WORK_SPINE}px` : !later ? (step ? '33.33cqw' : '0px') : opened ? `calc(100cqw - ${(work.reached - index + 1) * WORK_SPINE}px)` : '102cqw';
+      const right = later && !opened ? '-60cqw' : `${(work.reached - Math.max(index, step)) * WORK_SPINE}px`;
+      page.style.setProperty('--page-left', left); page.style.setProperty('--page-right', right);
+      page.style.setProperty('--face-width', index === step - 1 ? `calc(33.33cqw - ${index * WORK_SPINE}px)` : `${WORK_SPINE}px`);
+      page.classList.toggle('current', index === step); page.classList.toggle('previous', index === step - 1); page.classList.toggle('unopened', !opened);
+      page.querySelector('.work-pane').inert = index !== step;
+      page.querySelector('.work-face').hidden = index === step || !opened;
+    });
     form.querySelector('[data-action="work-step-prev"]').disabled = step === 0;
     form.querySelector('[data-action="work-step-next"]').hidden = step === 5;
     form.querySelector('[type="submit"]').hidden = !work.selected.id && step !== 5;
     updateWorkSteps();
     const target = step === 0 ? form.querySelector('.work-pick.selected') ?? form.querySelector('#work-customer-find') : form.elements[workFields[step]];
     target.focus({ preventScroll: true });
-    form.querySelector('.work-window').scrollLeft = 0;
+    form.querySelector('.work-book').scrollLeft = 0;
     if (step === 0) { const list = form.querySelector('.work-picks'), selected = form.querySelector('.work-pick.selected'); if (selected) list.scrollTop = selected.offsetTop - list.offsetTop - 60; }
   }
   function updateWorkSteps() {
@@ -495,12 +506,9 @@ export function createExtras(ctx) {
       button.classList.toggle('selected', selected); button.setAttribute('aria-pressed', String(selected));
       if (selected) customerName = button.dataset.name;
     }
-    [...form.querySelectorAll('.work-step')].forEach((button, index) => {
-      const value = index === 0 ? customerName : form.elements[workFields[index]].value.trim().split('\n')[0];
-      button.classList.toggle('current', index === work.step);
-      if (index === work.step) button.setAttribute('aria-current', 'step'); else button.removeAttribute('aria-current');
-      button.disabled = index > work.reached;
-      button.querySelector('small').textContent = index > work.reached ? '' : value || (index === 2 && work.selected.id ? '미지정' : '');
+    [...form.querySelectorAll('.work-face')].forEach((face, index) => {
+      const value = index === 0 ? customerName : form.elements[workFields[index]].value.trim();
+      face.querySelector('span').textContent = value || (index === 5 ? '없음' : index === 2 && work.selected.id ? '미지정' : '');
     });
   }
   function filterWorkPicks() {
