@@ -4,7 +4,7 @@ import { createMeetings } from './meetings.js';
 import { createDrafts } from './drafts.js';
 import { createProducts } from './products.js';
 import { notificationHtml } from './notifications.js';
-import { layoutMode, setLayoutMode, portalShellHtml, portalNavHtml, portalHeroHtml, portalSearch, portalCalendarHtml, seoulToday, kindView, portalNotesHtml, noteTime } from './portal-layout.js';
+import { layoutMode, setLayoutMode, portalShellHtml, portalNavHtml, portalHeroHtml, portalSearch, portalCalendarHtml, seoulToday, kindView, portalNoticesHtml } from './portal-layout.js';
 import { orderedMenuIds, moveMenuId, visibleMenuIds } from './navigation.js';
 const root=document.querySelector('#app'), modal=document.querySelector('#modal');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -58,36 +58,13 @@ function quickMenuCandidates(){const names=new Map(sidebarMenus);return sidebarM
 function quickMenuChips(){const chosen=new Set(Array.isArray(state.user.quick_menus)?state.user.quick_menus:[]),shown=new Set(shownMenuOrder());return quickMenuCandidates().filter(([id,,,parent])=>chosen.has(id)&&shown.has(parent)).map(([id,label,external])=>[id,label,external]);}
 async function saveQuickMenus(ids){const saved=await api('/menu-settings/quick',{method:'PUT',body:{ids}});state.user.quick_menus=[...saved.ids];toast(`첫 화면 자주 쓰는 메뉴 ${saved.ids.length}개를 저장했습니다. 모든 사용자에게 적용됩니다.`);}
 function renderQuickMenuSettings(){const box=document.querySelector('#settings-quick-menus');if(!box)return;const chosen=new Set(state.user.quick_menus??[]),shown=new Set(shownMenuOrder());box.innerHTML=`<p class="help-line">체크한 메뉴가 포털형 첫 화면 검색창 아래 '자주 쓰는 메뉴'에 표시됩니다(표시 순서는 각자의 메뉴 순서를 따름). 숨긴 메뉴는 체크해도 표시되지 않습니다.</p><div class="quick-menu-options">${quickMenuCandidates().map(([id,label,external,parent])=>`<label class="quick-menu-option ${shown.has(parent)?'':'menu-off'}"><input type="checkbox" data-quick-menu="${esc(id)}" ${chosen.has(id)?'checked':''}> ${esc(label)}${external?' <small>↗</small>':''}${shown.has(parent)?'':' <small>(숨긴 메뉴)</small>'}</label>`).join('')}</div>`;}
-// 첫 화면 메모장 2개: 메모마다 입력을 멈추고 0.8초 뒤(또는 칸을 벗어날 때) 자동 저장. 다른 창에서 먼저 바뀌면 최신 내용을 다시 불러온다.
-// 화면을 옮겨 메모 칸이 없어져도 마지막 입력(pending)은 저장한다.
-const portalNotes={max:2,items:new Map()}; // id → {version,saved,pending,timer,saving}
-const noteState=id=>{let st=portalNotes.items.get(id);if(!st){st={version:0,saved:'',pending:null,timer:null,saving:null};portalNotes.items.set(id,st);}return st;};
-async function flushPortalNotes(){await Promise.all([...portalNotes.items.keys()].map(id=>savePortalNote(id)));}
-async function renderPortalNotes(focusId){const box=document.querySelector('#portal-notes');if(!box)return;
-  try{await flushPortalNotes();const data=await api('/dashboard-notes');portalNotes.max=data.max??2;const keep=new Set(data.notes.map(n=>n.id));
-    for(const id of [...portalNotes.items.keys()])if(!keep.has(id))portalNotes.items.delete(id);
-    for(const n of data.notes){const st=noteState(n.id);st.version=n.version;st.saved=n.body;st.pending=null;}
-    const target=document.querySelector('#portal-notes');if(target)target.innerHTML=portalNotesHtml({notes:data.notes,max:portalNotes.max});
-    if(focusId)document.querySelector(`[data-note-body="${focusId}"]`)?.focus();}
-  catch(error){box.innerHTML=`<p class="muted">메모를 불러오지 못했습니다: ${esc(error.message)}</p>`;}}
-function notePortalInput(area){const id=Number(area.dataset.noteBody),st=noteState(id);st.pending=area.value;
-  const status=document.querySelector(`[data-note-status="${id}"]`);if(status&&area.value!==st.saved)status.textContent='입력 중…';clearTimeout(st.timer);st.timer=setTimeout(()=>savePortalNote(id),800);}
-async function savePortalNote(id){const st=noteState(id);clearTimeout(st.timer);
-  if(st.saving){await st.saving.catch(()=>{});}
-  const area=document.querySelector(`[data-note-body="${id}"]`),body=area?area.value:st.pending;if(body==null||body===st.saved)return;
-  st.saving=(async()=>{const status=()=>document.querySelector(`[data-note-status="${id}"]`);
-    try{const {note}=await api('/dashboard-notes/'+id,{method:'PUT',body:{body,version:st.version}});st.version=note.version;st.saved=note.body;if(st.pending===note.body)st.pending=null;const s=status();if(s)s.textContent='저장됨 · '+noteTime(note.updated_at);}
-    catch(error){if(/다른 창/.test(error.message)){st.pending=null;await renderPortalNotes();const s=status();if(s)s.textContent=error.message;}else{const s=status();if(s)s.textContent='저장하지 못했습니다: '+error.message;}}})();
-  await st.saving;st.saving=null;}
-// 메모 펼치기(＋): 글 칸을 내용 높이에 맞춰 늘려 전체를 보여 준다(화면 높이의 75%까지, 넘으면 스크롤). 메모 밖을 누르거나 Esc를 누르면 원래 크기로.
-function fitExpandedMemo(memo){const area=memo?.querySelector('.ph-memo-body');if(!area)return;area.style.height='auto';const max=Math.round(window.innerHeight*.75);area.style.height=Math.min(Math.max(area.scrollHeight+4,170),max)+'px';}
-function setMemoExpanded(memo,open){if(!memo)return;memo.classList.toggle('expanded',open);const button=memo.querySelector('.ph-memo-expand');if(button){button.textContent=open?'−':'+';button.setAttribute('aria-expanded',String(open));button.title=open?'원래 크기로':'전체 보기 (메모 밖을 누르면 원래 크기로)';}
-  const area=memo.querySelector('.ph-memo-body');if(open)fitExpandedMemo(memo);else if(area)area.style.height='';}
-function collapseMemos(except){document.querySelectorAll('.ph-memo.expanded').forEach(memo=>{if(memo!==except)setMemoExpanded(memo,false);});}
-document.addEventListener('pointerdown',event=>{if(!document.querySelector('.ph-memo.expanded'))return;const memo=event.target.closest?.('.ph-memo');collapseMemos(memo?.classList.contains('expanded')?memo:null);});
-document.addEventListener('keydown',event=>{if(event.key==='Escape'&&document.querySelector('.ph-memo.expanded')){collapseMemos(null);}});
-document.addEventListener('input',event=>{if(event.target.matches?.('[data-note-body]')){notePortalInput(event.target);const memo=event.target.closest('.ph-memo');if(memo?.classList.contains('expanded'))fitExpandedMemo(memo);}});
-document.addEventListener('focusout',event=>{if(event.target.matches?.('[data-note-body]'))savePortalNote(Number(event.target.dataset.noteBody));});
+// 첫 화면 공지 사항: 첫 화면에 올 때와 5분마다(화면이 보일 때만) 새로 읽는다.
+const portalNotices={data:null,open:false,closed:null};
+function drawPortalNotices(){const box=document.querySelector('#portal-notices');if(box&&portalNotices.data)box.innerHTML=portalNoticesHtml({...portalNotices.data,open:portalNotices.open,closed:portalNotices.closed,canEdit:state.user.role!=='viewer'});}
+async function renderPortalNotices(){if(!document.querySelector('#portal-notices'))return;
+  try{portalNotices.data=await api('/notices');drawPortalNotices();}
+  catch(error){const box=document.querySelector('#portal-notices');if(box)box.innerHTML=`<p class="ph-notice-empty">공지 사항을 불러오지 못했습니다: ${esc(error.message)}</p>`;}}
+setInterval(()=>{if(!document.hidden&&state.user)renderPortalNotices();},300_000);
 // 첫 화면 달력: 공휴일은 서버가 Google 공개 캘린더에서 받아 둔 목록(/api/holidays)을 쓴다.
 const portalCal={year:0,month:0,data:null,loadedAt:0,selected:'',events:[],todos:[],eventsKey:'',eventsError:''};
 // step: -1·1 이전·다음 달, 0 이번 달·오늘, undefined 그대로. date를 주면 그 날짜의 달로 옮겨 고른다(검색 결과에서 일정 열기).
@@ -846,8 +823,8 @@ document.addEventListener('click',async event=>{
     const action=button.dataset.action,id=button.dataset.id;if(!action)return;
     if(action==='app-reload'){location.reload();return;}
     if(action==='portal-new-draft'){await navigateTo('drafts');await drafts.action('draft-new');return;}
-    if(action==='portal-note-delete'){const area=document.querySelector(`[data-note-body="${Number(id)}"]`);if(area?.value.trim()&&!confirm('이 메모를 삭제할까요? 적은 내용도 함께 지워집니다.'))return;const st=noteState(Number(id));clearTimeout(st.timer);st.pending=null;if(area)st.saved=area.value;await api('/dashboard-notes/'+Number(id),{method:'DELETE'});portalNotes.items.delete(Number(id));await renderPortalNotes();toast('메모를 삭제했습니다.');return;}
-    if(action==='portal-note-expand'){const memo=button.closest('.ph-memo'),open=!memo.classList.contains('expanded');collapseMemos(memo);setMemoExpanded(memo,open);return;}
+    if(action==='notice-more'){portalNotices.open=!portalNotices.open;drawPortalNotices();document.querySelector('.ph-notice-more')?.focus({preventScroll:true});return;}
+    if(action==='notice-issue'){const closed=button.dataset.closed==='1';try{const {log}=await api(`/work-logs/${Number(id)}/issue-closed`,{method:'PUT',body:{closed,version:Number(button.dataset.version)}});portalNotices.closed=closed?{id:log.id,version:log.version}:null;}finally{await renderPortalNotices();}return;}
     if(action==='portal-cal'){await renderPortalCalendar(Number(button.dataset.step));return;}
     if(action==='portal-cal-day'){portalCal.selected=button.dataset.date;await renderPortalCalendar();document.querySelector('#portal-event-form input[name=title]')?.focus({preventScroll:true});return;}
     if(action==='portal-event-delete'){await api('/calendar-events/'+Number(id),{method:'DELETE'});await reloadPortalEvents();toast('일정을 삭제했습니다.');return;}
@@ -983,7 +960,7 @@ function statusHead(tag,title,subtitle,action=''){return `<div class="page-head"
 async function renderDashboard(){
  const [d,usage,leave]=await Promise.all([api('/dashboard'),state.user.role==='admin'?api('/usage').catch(()=>null):null,state.user.role==='admin'?api('/leave').catch(error=>({configured:true,error:error.message})):null]);if(state.view!=='dashboard')return;
  document.querySelector('#content').innerHTML=`<h1 class="sr-only">대시보드</h1>${document.querySelector('#portal-nav')?portalHeroHtml({user:state.user,d,names:new Map(sidebarMenus),shown:shownMenuOrder(),chips:quickMenuChips()}):`<p class="page-greeting">${esc(state.user.name)}님, 오늘의 설치·자료·제품 현황입니다.</p>`}`+`<div class="stats">${[['제품 관리',d.counts.products,'products'],['설치 정보',d.counts.installations,'installations'],['등록 자료',d.counts.manuals,'library'],['읽지 않은 알림',d.counts.unread,'notifications']].map(([name,n,view])=>`<button class="stat stat-button" data-view="${view}"><div class="stat-label">${name}</div><div class="stat-value">${n}<span>건</span></div></button>`).join('')}</div><div class="dashboard-grid"><section class="panel"><div class="panel-head"><h2>다가오는 관리 기한</h2><button class="small" data-view="notifications">알림 보기</button></div>${d.deadlines.length?d.deadlines.map(i=>`<div class="dashboard-row"><button class="link-button" data-action="item" data-id="${i.id}">${esc(i.name)}<span class="secondary-line">${esc(i.asset_code)}</span></button><span class="badge ${i.due_date<d.today?'overdue':i.due_date===d.today?'today':'upcoming'}">${esc(i.due_date)}${i.due_date<d.today?' · 경과':i.due_date===d.today?' · 오늘':''}</span></div>`).join(''):'<div class="empty"><h3>7일 이내 예정된 기한이 없습니다</h3><p>자산의 관리 기한을 등록하면 여기에 표시됩니다.</p></div>'}</section><section class="panel"><div class="panel-head"><h2>최근 설치 정보</h2><button class="small" data-view="installations">전체 보기</button></div>${d.installations.length?d.installations.map(i=>`<div class="dashboard-row"><button class="link-button" data-action="installation" data-id="${i.id}">${esc(i.name)}<span class="secondary-line">${esc(i.customer)} · ${i.installed_on}</span></button><span class="badge ${i.status}">${labels[i.status]}</span></div>`).join(''):'<div class="empty"><h3>아직 설치 정보가 없습니다</h3><p>사업장과 설치 제품 정보를 등록해 보세요.</p></div>'}</section><section class="panel full"><div class="panel-head"><h2>최근 업데이트한 자산</h2><button class="small" data-view="items">자산 관리</button></div>${d.recent.length?d.recent.map(i=>`<div class="dashboard-row"><button class="link-button" data-action="item" data-id="${i.id}">${esc(i.name)}<span class="secondary-line">${esc(i.asset_code)} · ${labels[i.category]}</span></button><small>${fmt(i.updated_at)}</small></div>`).join(''):'<div class="empty"><h3>등록된 자산이 없습니다</h3><p>일반 비품과 IT 장비를 등록하고 관리하세요.</p></div>'}</section></div>`;
- portalCal.eventsKey='';renderPortalCalendar();renderPortalNotes(); // 첫 화면에 올 때마다 일정·할 일을 새로 읽는다(TO-DO에서 바꾼 내용 반영).
+ portalCal.eventsKey='';renderPortalCalendar();portalNotices.open=false;portalNotices.closed=null;renderPortalNotices(); // 첫 화면에 올 때마다 일정·할 일을 새로 읽는다(TO-DO에서 바꾼 내용 반영).
  const workPanel=document.querySelector('#content .dashboard-grid .panel');
  if(workPanel)workPanel.innerHTML=`<div class="panel-head"><h2>최근 일주일 고객관리</h2><button class="small" data-view="work">고객관리 보기</button></div>${d.recentWork.length?d.recentWork.map(row=>`<div class="dashboard-row"><button class="link-button" data-action="dashboard-work" data-id="${row.id}">${esc(row.title)}<span class="secondary-line">${esc([row.customer_name,row.product,row.work_date].filter(Boolean).join(' · '))}</span></button>${row.issue?'<span class="history-issue">이슈</span>':''}</div>`).join(''):'<div class="empty"><h3>최근 일주일 업무일지가 없습니다</h3><p>고객관리에서 고객별 업무 내용을 기록해 보세요.</p></div>'}`;
  // 오늘의 할 일(로그인 사용자의 미완료 메모)과 최근 프로젝트 3건

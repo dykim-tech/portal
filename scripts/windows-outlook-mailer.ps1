@@ -4,6 +4,8 @@
 #   1) <DataDir>\mailer\outbox\mail-<id>\job.json  -> send with this PC's Outlook,
 #      then write result.json next to it. The portal reads the result and removes the folder.
 #   2) <DataDir>\mailer\heartbeat.json every loop, so the portal can show whether the helper is running.
+#   3) every 5 minutes while Outlook is open (30 when it is closed) it starts windows-outlook-calendar.ps1 as a
+#      separate process, which writes <DataDir>\mailer\calendar.json for the notices on the first screen.
 # Run once for a test: powershell -ExecutionPolicy Bypass -File scripts\windows-outlook-mailer.ps1 -Once
 param(
     [string]$DataDir = (Join-Path $PSScriptRoot '..\data'),
@@ -47,7 +49,7 @@ function Write-JsonFile([string]$path, $value) {
 function Read-JsonFile([string]$path) { return ([IO.File]::ReadAllText($path, [Text.Encoding]::UTF8) | ConvertFrom-Json) }
 function Iso([datetime]$value) { return $value.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ') }
 
-# Outlook is touched ONLY while a mail is being sent, and the helper never reads address information
+# In this process Outlook is touched ONLY while a mail is being sent, and the helper never reads address information
 # (Namespace.CurrentUser, AddressEntry, Recipient details, ResolveAll). Reading those is what makes Outlook show
 # "a program is trying to access e-mail address information" (object model guard). The COM object is released
 # after each send, so a closed or restarted Outlook never leaves a stale connection (0x800706BA) behind.
@@ -117,6 +119,26 @@ function Invoke-Outbox {
     }
 }
 
+$script:Calendar = $null
+$script:CalendarStart = [datetime]::MinValue
+function Update-Calendar {
+    if ($script:Calendar) {
+        if (-not $script:Calendar.HasExited) {
+            # Only the reader process that this helper started is stopped, never Outlook itself.
+            if (((Get-Date) - $script:CalendarStart).TotalMinutes -gt 3) { $script:Calendar.Kill(); Write-Log 'calendar read stopped after 3 minutes' }
+            return
+        }
+        if ($script:Calendar.ExitCode -ne 0) { Write-Log ('calendar read failed, exit code ' + $script:Calendar.ExitCode) }
+        $script:Calendar = $null
+    }
+    $wait = if (Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue) { 5 } else { 30 }
+    if (((Get-Date) - $script:CalendarStart).TotalMinutes -lt $wait) { return }
+    $script:CalendarStart = Get-Date
+    $reader = Join-Path $PSScriptRoot 'windows-outlook-calendar.ps1'
+    $script:Calendar = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $reader + '" -DataDir "' + $DataDir + '"') -WindowStyle Hidden -PassThru
+    $null = $script:Calendar.Handle   # keep the handle so that ExitCode can be read later
+}
+
 Write-Log ('helper started, data folder ' + $DataDir)
 while ($true) {
     if (-not (Test-Launcher)) { Write-Log 'launcher stopped; helper exiting'; break }
@@ -130,6 +152,7 @@ while ($true) {
     }
     try { Write-JsonFile (Join-Path $Root 'heartbeat.json') $beat } catch {}
     if ($Once) { break }
+    try { Update-Calendar } catch { Write-Log ('calendar error: ' + $_.Exception.Message) }
     $remaining = $IntervalSeconds
     while ($remaining -gt 0 -and (Test-Launcher)) {
         $sleep = [Math]::Min(2, $remaining)

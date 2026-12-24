@@ -346,8 +346,8 @@ export function createExtras(ctx) {
     const meta = installation
       ? [where, row.product_version, `수량 ${row.quantity}`, row.completed_on && `종료 ${row.completed_on}`, row.engineer && `설치엔지니어 ${row.engineer}`, row.owner && `담당자 ${row.owner}`]
       : [where, row.product || '제품 미지정'];
-    const tools = !installation && canEdit() ? `<div class="history-tools"><button type="button" class="link-button" data-action="history-issue" data-id="${row.id}">${row.issue ? '이슈 표시 해제' : '이슈로 표시'}</button><button type="button" class="link-button" data-action="work-log" data-id="${row.id}">수정</button><button type="button" class="link-button history-delete" data-action="work-delete" data-id="${row.id}">삭제</button></div>` : '';
-    return `<article class="history-entry"><div class="history-title">${row.issue ? '<span class="history-issue">이슈</span>' : ''}${installation ? '<span class="badge">설치</span>' : ''}<button type="button" class="link-button" data-action="${installation ? 'installation' : 'work-log'}" data-id="${row.id}">${esc(row.title)}</button></div><p class="history-meta">${meta.filter(Boolean).map(esc).join(' · ')}</p>${row.body ? `<p class="history-body">${esc(row.body)}</p>` : ''}${row.issue_content ? `<div class="history-issue-note"><strong>이슈 기록</strong><p class="history-body">${esc(row.issue_content)}</p></div>` : ''}${tools}</article>`;
+    const tools = !installation && canEdit() ? `<div class="history-tools"><button type="button" class="link-button" data-action="history-issue" data-id="${row.id}">${row.issue ? '이슈 표시 해제' : '이슈로 표시'}</button>${row.issue ? `<button type="button" class="link-button" data-action="history-issue-closed" data-id="${row.id}">${row.issue_closed_at ? '이슈 다시 열기' : '이슈 종료'}</button>` : ''}<button type="button" class="link-button" data-action="work-log" data-id="${row.id}">수정</button><button type="button" class="link-button history-delete" data-action="work-delete" data-id="${row.id}">삭제</button></div>` : '';
+    return `<article class="history-entry"><div class="history-title">${row.issue ? `<span class="history-issue${row.issue_closed_at ? ' closed' : ''}">${row.issue_closed_at ? '종료된 이슈' : '이슈'}</span>` : ''}${installation ? '<span class="badge">설치</span>' : ''}<button type="button" class="link-button" data-action="${installation ? 'installation' : 'work-log'}" data-id="${row.id}">${esc(row.title)}</button></div><p class="history-meta">${meta.filter(Boolean).map(esc).join(' · ')}</p>${row.body ? `<p class="history-body">${esc(row.body)}</p>` : ''}${row.issue_content ? `<div class="history-issue-note"><strong>이슈 기록</strong><p class="history-body">${esc(row.issue_content)}</p></div>` : ''}${tools}</article>`;
   }
   function historyMarkup(selected) {
     const { entries, total, counts } = work.history, days = new Map();
@@ -612,6 +612,12 @@ export function createExtras(ctx) {
     if (action === 'history-issue') {
       const row = work.history.entries.find(entry => entry.kind === 'work' && entry.id === Number(id));
       try { await api(`/work-logs/${id}/issue`, { method: 'PUT', body: { is_issue: !row.issue, version: row.version } }); }
+      finally { await refreshHistory(); }
+      return true;
+    }
+    if (action === 'history-issue-closed') {
+      const row = work.history.entries.find(entry => entry.kind === 'work' && entry.id === Number(id));
+      try { await api(`/work-logs/${id}/issue-closed`, { method: 'PUT', body: { closed: !row.issue_closed_at, version: row.version } }); }
       finally { await refreshHistory(); }
       return true;
     }

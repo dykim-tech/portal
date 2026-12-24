@@ -26,6 +26,7 @@ import { registerSearch } from './search.mjs';
 import { registerHolidays } from './holidays.mjs';
 import { registerNotes } from './notes.mjs';
 import { registerCalendar } from './calendar.mjs';
+import { registerNotices } from './notices.mjs';
 import { createOfficePreview } from './office-preview.mjs';
 import { createMenuSettings } from './menus.mjs';
 import { createSelfCheck } from './self-check.mjs';
@@ -358,6 +359,7 @@ export function createPortal(options = {}) {
   registerSearch(app, { db });
   registerNotes(app, { db });
   registerCalendar(app, { db });
+  registerNotices(app, { db, dataDir });
   registerHolidays(app, { db, fetchImpl: 'holidayFetch' in options ? options.holidayFetch : globalThis.fetch });
   purgeOrphanChunks(db);
   registerReports(app, { db });

@@ -2,6 +2,8 @@
 // 예전에 4장까지 만들던 때의 빈 메모는 정리하고, 내용이 있는 메모는 지우지 않는다. 글을 쓰면 자동 저장하며, 다른 창에서 먼저 저장했으면(버전 불일치) 덮어쓰지 않고 409와 최신 내용을 돌려준다.
 // 예전 한 장짜리 메모(user_notes)는 처음 열 때 첫 메모로 옮긴다(원래 표는 그대로 둠).
 
+import { koreaDate, transaction } from './db.mjs';
+
 const fail = (status, message) => Object.assign(new Error(message), { status, expose: true });
 export const NOTE_MAX = 5000, NOTE_COUNT_MAX = 2;
 
@@ -24,8 +26,23 @@ export function initializeNotes(db) {
   CREATE TABLE IF NOT EXISTS dashboard_notes_migrated (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE)`);
 }
 
+// 첫 화면 메모장을 없애면서(2026-12-24) 적혀 있던 글을 TO-DO List로 한 번 옮긴다. 원래 메모(dashboard_notes)는 지우지 않는다.
+export function moveNotesToTodos(db) {
+  db.exec('CREATE TABLE IF NOT EXISTS dashboard_notes_to_todos (note_id INTEGER PRIMARY KEY, todo_id INTEGER NOT NULL, moved_at TEXT NOT NULL)');
+  const rows = db.prepare("SELECT id, user_id, body FROM dashboard_notes WHERE trim(body, ' ' || char(9,10,13))<>'' AND id NOT IN (SELECT note_id FROM dashboard_notes_to_todos) ORDER BY id").all();
+  if (rows.length) transaction(db, () => {
+    for (const row of rows) {
+      const stamp = new Date().toISOString();
+      const todo = db.prepare("INSERT INTO todos(user_id,title,body,target_date,created_at,updated_at) VALUES(?,'',?,?,?,?)").run(row.user_id, row.body.trimEnd(), koreaDate(), stamp, stamp).lastInsertRowid;
+      db.prepare('INSERT INTO dashboard_notes_to_todos(note_id,todo_id,moved_at) VALUES(?,?,?)').run(row.id, todo, stamp);
+    }
+  });
+  return rows.length;
+}
+
 export function registerNotes(app, { db }) {
   initializeNotes(db);
+  moveNotesToTodos(db);
   const select = 'SELECT id, body, version, updated_at FROM dashboard_notes';
   const list = userId => db.prepare(`${select} WHERE user_id=? ORDER BY id`).all(userId);
   const own = (id, userId) => {

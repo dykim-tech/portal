@@ -79,6 +79,8 @@ export function initializeWork(db) {
   db.exec('CREATE TABLE IF NOT EXISTS work_products (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, created_at TEXT NOT NULL)');
   // 이슈 표시(2026-12-24): NULL이면 업무 유형이 장애지원인지로 판단하고, 0·1이면 사용자가 정한 값을 따른다.
   if (!db.prepare('PRAGMA table_info(work_logs)').all().some(column => column.name === 'is_issue')) db.exec('ALTER TABLE work_logs ADD COLUMN is_issue INTEGER CHECK(is_issue IN (0,1))');
+  // 이슈 종료(2026-12-24): 종료 시각이 있으면 이슈 표시는 남기고 첫 화면 공지에서만 내린다.
+  if (!db.prepare('PRAGMA table_info(work_logs)').all().some(column => column.name === 'issue_closed_at')) db.exec('ALTER TABLE work_logs ADD COLUMN issue_closed_at TEXT');
   // Make existing installation customers available for work logs without changing installations.
   db.prepare("INSERT OR IGNORE INTO customers(name,created_at,updated_at) SELECT DISTINCT TRIM(customer),MIN(created_at),MAX(updated_at) FROM installations WHERE TRIM(customer)!='' GROUP BY TRIM(customer)").run();
 }
@@ -94,6 +96,8 @@ export function registerWork(app, { db, requireRole, upload }) {
     if (!row) throw fail(404, '업무일지를 찾을 수 없습니다.');
     return row;
   };
+  // 이슈가 아니던 기록을 이슈로 바꾸면 예전 종료 시각을 지워 다시 공지에 올린다.
+  const reopenIfNewIssue = original => { if (!original.issue && original.issue_closed_at) db.prepare('UPDATE work_logs SET issue_closed_at=NULL WHERE id=?').run(original.id); };
   const children = (customerId, activeOnly = false) => db.prepare(`SELECT id,name FROM customers WHERE parent_id=? ${activeOnly ? 'AND active=1' : ''} ORDER BY name`).all(customerId);
   // 상위 고객은 한 단계만 허용한다. 값을 보내지 않으면 기존 값을 유지한다.
   const parentOf = (value, current = null) => {
@@ -187,10 +191,10 @@ export function registerWork(app, { db, requireRole, upload }) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 10000) throw fail(400, '표시 건수를 확인해 주세요.');
     const members = 'SELECT id,name FROM customers WHERE id IN (SELECT value FROM json_each(?))';
     const source = `WITH members AS (${members}), entries AS (
-      SELECT 'work' kind,w.id,w.work_date entry_date,w.title,w.content body,c.id customer_id,c.name customer_name,'' owner,w.product,w.issue_content,${issueSql} issue,w.version,NULL product_version,NULL quantity,NULL completed_on,NULL engineer
+      SELECT 'work' kind,w.id,w.work_date entry_date,w.title,w.content body,c.id customer_id,c.name customer_name,'' owner,w.product,w.issue_content,w.issue_closed_at,${issueSql} issue,w.version,NULL product_version,NULL quantity,NULL completed_on,NULL engineer
         FROM work_logs w JOIN members c ON c.id=w.customer_id
       UNION ALL
-      SELECT 'installation',i.id,i.installed_on,i.name,i.notes,c.id,c.name,i.contact,'','',0,i.version,i.product_version,i.quantity,i.completed_on,i.engineer
+      SELECT 'installation',i.id,i.installed_on,i.name,i.notes,c.id,c.name,i.contact,'','',NULL,0,i.version,i.product_version,i.quantity,i.completed_on,i.engineer
         FROM installations i JOIN members c ON c.name=TRIM(i.customer) COLLATE NOCASE)`;
     const counts = db.prepare(`${source} SELECT COUNT(*) "all",COALESCE(SUM(issue),0) issue,COALESCE(SUM(kind='work'),0) work,COALESCE(SUM(kind='installation'),0) installation FROM entries`).get(ids);
     const clauses = [], params = [ids];
@@ -276,6 +280,7 @@ export function registerWork(app, { db, requireRole, upload }) {
     if (original.version !== Number(req.body.version)) throw fail(409, '다른 사용자가 수정했습니다. 최신 업무일지를 다시 열어 주세요.');
     db.prepare('UPDATE work_logs SET customer_id=?,work_date=?,title=?,work_type=?,work_mode=?,owner=?,status=?,content=?,is_issue=?,product=?,issue_content=?,version=version+1,updated_by=?,updated_at=? WHERE id=?')
       .run(...Object.values(values), req.user.id, now(), original.id);
+    reopenIfNewIssue(original);
     res.json({ log: log(original.id) });
   });
   app.put('/api/work-logs/:id/issue', edit, (req, res) => {
@@ -283,6 +288,16 @@ export function registerWork(app, { db, requireRole, upload }) {
     if (typeof req.body.is_issue !== 'boolean') throw fail(400, '이슈 표시를 확인해 주세요.');
     if (original.version !== Number(req.body.version)) throw fail(409, '다른 사용자가 수정했습니다. 화면을 새로 고쳐 주세요.');
     db.prepare('UPDATE work_logs SET is_issue=?,version=version+1,updated_by=?,updated_at=? WHERE id=?').run(Number(req.body.is_issue), req.user.id, now(), original.id);
+    reopenIfNewIssue(original);
+    res.json({ log: log(original.id) });
+  });
+  app.put('/api/work-logs/:id/issue-closed', edit, (req, res) => {
+    const original = log(req.params.id);
+    if (typeof req.body.closed !== 'boolean') throw fail(400, '이슈 종료 여부를 확인해 주세요.');
+    if (!original.issue) throw fail(400, '이슈로 표시된 기록이 아닙니다.');
+    if (original.version !== Number(req.body.version)) throw fail(409, '다른 사용자가 수정했습니다. 화면을 새로 고쳐 주세요.');
+    const stamp = now();
+    db.prepare('UPDATE work_logs SET issue_closed_at=?,version=version+1,updated_by=?,updated_at=? WHERE id=?').run(req.body.closed ? stamp : null, req.user.id, stamp, original.id);
     res.json({ log: log(original.id) });
   });
   app.delete('/api/work-logs/:id', edit, (req, res) => {
