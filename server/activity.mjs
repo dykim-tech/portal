@@ -12,7 +12,7 @@ const resourceViews = {
 const blankFields = {
   installations: { product_version: '세부내용', engineer: '설치엔지니어' },
   items: { location: '보관 위치', owner: '담당자' },
-  'work-logs': { owner: '담당자', content: '업무 내용' }
+  'work-logs': { content: '내용 기록' }
 };
 
 export function initializeActivity(db) {
@@ -76,7 +76,7 @@ export function scanMissing(db, at = new Date()) {
   const checks = [
     ['installations', 'installations', "trim(product_version)='' OR trim(engineer)=''", 'customer'],
     ['items', 'items', "trim(location)='' OR trim(owner)=''", 'name'],
-    ['work', 'work_logs', "trim(owner)='' OR trim(content)=''", 'title']
+    ['work', 'work_logs', "trim(content)=''", 'title']
   ];
   for (const [scope, table, predicate, name] of checks) {
     const count = db.prepare(`SELECT COUNT(*) n FROM ${table} WHERE ${predicate}`).get().n;

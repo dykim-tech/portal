@@ -71,3 +71,56 @@ test('customers are grouped one level deep and their history is merged by date',
     assert.equal((await request(`/work-logs/${flagged.id}/issue`, 'PUT', { is_issue: false, version: flagged.version }, viewer)).status, 403);
   } finally { await new Promise(resolve => server.close(resolve)); portal.db.close(); }
 });
+
+test('step-by-step work logs keep product names, issue notes and the values of older records', async () => {
+  const origin = 'http://localhost:3000';
+  const portal = createPortal({ dataDir: mkdtempSync(join(tmpdir(), 'portal-work-steps-')), origin });
+  const server = portal.app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  let admin = '';
+  const request = async (path, method = 'GET', body, cookie = admin) => {
+    const response = await fetch(base + '/api' + path, { method, headers: { Origin: origin, 'X-Portal-Request': '1', 'Content-Type': 'application/json', Cookie: cookie }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const type = response.headers.get('content-type') ?? '';
+    return { status: response.status, data: type.includes('json') ? await response.json() : await response.text(), cookie: response.headers.get('set-cookie')?.split(';')[0] };
+  };
+  try {
+    admin = (await request('/auth/setup', 'POST', { token: readFileSync(portal.tokenPath, 'utf8'), name: '관리자', username: 'admin', email: 'admin@example.test', password: 'test-password-1234' })).cookie;
+    const customer = (await request('/customers', 'POST', { name: '고객' })).data.customer;
+    const product = await request('/work-products', 'POST', { name: 'GysMONi' });
+    assert.equal(product.status, 201);
+    const same = await request('/work-products', 'POST', { name: 'GYSMONI' });
+    assert.deepEqual([same.status, same.data.product.name], [200, 'GysMONi']);
+    assert.equal((await request('/work-products', 'POST', { name: ' ' })).status, 400);
+
+    const fields = { customer_id: customer.id, work_date: '2026-12-24', title: '요약', content: '기록', issue_content: '' };
+    assert.equal((await request('/work-logs', 'POST', { ...fields, product: '없는 이름' })).status, 400);
+    const plain = (await request('/work-logs', 'POST', { ...fields, product: 'gysmoni' })).data.log;
+    assert.deepEqual([plain.product, plain.issue, plain.status, plain.owner, plain.work_type, plain.work_mode], ['GysMONi', 0, 'done', '', null, null]);
+    assert.equal((await request('/work-logs', 'POST', { ...fields, product: '제품 없음' })).data.log.product, '제품 없음');
+
+    // 이슈 기록을 적으면 이슈가 되고, 지우면 일반 기록이 된다.
+    const noted = (await request('/work-logs/' + plain.id, 'PUT', { ...fields, product: 'GysMONi', issue_content: '증상과 조치', version: plain.version })).data.log;
+    assert.equal(noted.issue, 1);
+    assert.equal((await request('/work-logs?issue=1')).data.total, 1);
+    assert.equal((await request('/work-logs?q=' + encodeURIComponent('증상과'))).data.total, 1);
+    assert.equal((await request('/work-logs?product=GysMONi')).data.total, 1);
+    assert.equal((await request(`/customers/${customer.id}/history?q=${encodeURIComponent('증상과')}`)).data.entries[0].issue_content, '증상과 조치');
+    assert.match((await request('/reports/work-logs.csv')).data, /"GysMONi","요약","기록","이슈","증상과 조치"/);
+    const emptied = (await request('/work-logs/' + plain.id, 'PUT', { ...fields, product: 'GysMONi', version: noted.version })).data.log;
+    assert.equal(emptied.issue, 0);
+
+    // 예전 기록의 담당자·상태·유형·타입과 장애지원 이슈 표시는 새 화면으로 고쳐도 남는다.
+    const old = (await request('/work-logs', 'POST', { customer_id: customer.id, work_date: '2026-10-01', title: '예전', work_type: 'incident', work_mode: 'visit', owner: 'admin', status: 'progress' })).data.log;
+    const kept = (await request('/work-logs/' + old.id, 'PUT', { ...fields, title: '예전 수정', product: '', version: old.version })).data.log;
+    assert.deepEqual([kept.work_type, kept.work_mode, kept.owner, kept.status, kept.issue, kept.product], ['incident', 'visit', 'admin', 'progress', 1, '']);
+    assert.equal((await request('/work-logs?product=none')).data.total, 1);
+
+    // 제품 이름을 목록에서 지워도 기록의 제품은 남고 계속 수정할 수 있다.
+    await request('/users', 'POST', { name: '조회자', username: 'viewer', email: 'viewer@example.test', password: 'test-password-1234', role: 'viewer' });
+    const viewer = (await request('/auth/login', 'POST', { username: 'viewer', password: 'test-password-1234' })).cookie;
+    assert.equal((await request('/work-products/' + product.data.product.id, 'DELETE', undefined, viewer)).status, 403);
+    assert.equal((await request('/work-products/' + product.data.product.id, 'DELETE')).status, 200);
+    assert.equal((await request('/work-logs/' + plain.id, 'PUT', { ...fields, product: 'GysMONi', version: emptied.version })).data.log.product, 'GysMONi');
+  } finally { await new Promise(resolve => server.close(resolve)); portal.db.close(); }
+});

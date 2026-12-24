@@ -20,6 +20,7 @@ test('TO-DO List has its own screen and work logs stay directly visible',async()
     if(path==='/todos/5'&&options?.method==='PATCH'){todos[0].done=1;return {todo:todos[0]};}
     if(path==='/customers')return {customers:[]};
     if(path.startsWith('/work-logs?'))return {logs:[],total:0,page:1};
+    if(path==='/work-products')return {products:[]};
     throw new Error('Unexpected request: '+path);
   };
   const extras=createExtras({api,esc:value=>String(value??''),state,features:{},canEdit:()=>true,openDialog:(title,body)=>dialogs.push({title,body}),input:()=>'',toast:()=>{},fmt:value=>value,pageHead:(_tag,title)=>`<h1>${title}</h1>`,renderItems:()=>{},renderInstallations:()=>{},renderView:()=>{},modal:{},listingQuery:()=>({page:1}),decorateListing:()=>{}});

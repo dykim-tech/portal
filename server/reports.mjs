@@ -52,8 +52,7 @@ export function registerReports(app, { db }) {
       },
       statuses: {
         installations: group('installations', 'status', installations),
-        items: group('items', 'status', items),
-        work_logs: group('work_logs', 'status', work)
+        items: group('items', 'status', items)
       },
       categories: {
         installations: group('installations', 'category_id', installations),
@@ -91,10 +90,10 @@ export function registerReports(app, { db }) {
       project = row => [row.created_at,folderPaths.get(row.folder_id) ?? '미분류',row.name,row.size,row.uploader];
     } else if (kind === 'work-logs') {
       const p = predicate('w.work_date', dates);
-      header = ['업무일','고객','제목','업무 유형','업무 타입','담당자','상태','업무 내용','최근 수정'];
-      sql = `SELECT w.*,c.name customer_name FROM work_logs w JOIN customers c ON c.id=w.customer_id ${p.where} ORDER BY w.work_date DESC,w.id DESC`;
+      header = ['업무일','고객','제품','내용 요약','내용 기록','이슈','이슈 기록','최근 수정'];
+      sql = `SELECT w.*,COALESCE(w.is_issue,w.work_type='incident',0) issue,c.name customer_name FROM work_logs w JOIN customers c ON c.id=w.customer_id ${p.where} ORDER BY w.work_date DESC,w.id DESC`;
       args = p.args;
-      project = row => [row.work_date,row.customer_name,row.title,({regular:'정기점검',incident:'장애지원',installation:'설치',per_call:'Per Call',other:'기타'})[row.work_type]??'미분류',({remote:'원격',visit:'방문',other:'기타'})[row.work_mode]??'미분류',row.owner,row.status,row.content,row.updated_at];
+      project = row => [row.work_date,row.customer_name,row.product||'미지정',row.title,row.content,row.issue?'이슈':'',row.issue_content,row.updated_at];
     } else throw fail(404, '리포트 종류를 찾을 수 없습니다.');
     res.set({
       'Content-Type': 'text/csv; charset=utf-8',

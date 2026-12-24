@@ -22,6 +22,7 @@ const workTypes = new Set(['regular', 'incident', 'installation', 'per_call', 'o
 const workModes = new Set(['remote', 'visit', 'other']);
 const issueSql = "COALESCE(w.is_issue,w.work_type='incident',0)";
 const HISTORY_LIMIT = 200;
+const NO_PRODUCT = '제품 없음';
 const workLogColumns = `
     id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
     work_date TEXT NOT NULL, title TEXT NOT NULL,
@@ -72,6 +73,10 @@ export function initializeWork(db) {
   // 상위 고객(2026-12-24): 한 단계만 묶는다. 값이 없으면 상위 고객이다.
   if (!db.prepare('PRAGMA table_info(customers)').all().some(column => column.name === 'parent_id')) db.exec('ALTER TABLE customers ADD COLUMN parent_id INTEGER REFERENCES customers(id)');
   db.exec('CREATE INDEX IF NOT EXISTS customers_parent ON customers(parent_id)');
+  // 단계별 작성(2026-12-24): 제품 이름과 이슈 기록. 제품은 이름 그대로 저장하므로 목록에서 지워도 기존 기록은 바뀌지 않는다. 빈 값은 미지정이다.
+  if (!db.prepare('PRAGMA table_info(work_logs)').all().some(column => column.name === 'product')) db.exec("ALTER TABLE work_logs ADD COLUMN product TEXT NOT NULL DEFAULT ''");
+  if (!db.prepare('PRAGMA table_info(work_logs)').all().some(column => column.name === 'issue_content')) db.exec("ALTER TABLE work_logs ADD COLUMN issue_content TEXT NOT NULL DEFAULT ''");
+  db.exec('CREATE TABLE IF NOT EXISTS work_products (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, created_at TEXT NOT NULL)');
   // 이슈 표시(2026-12-24): NULL이면 업무 유형이 장애지원인지로 판단하고, 0·1이면 사용자가 정한 값을 따른다.
   if (!db.prepare('PRAGMA table_info(work_logs)').all().some(column => column.name === 'is_issue')) db.exec('ALTER TABLE work_logs ADD COLUMN is_issue INTEGER CHECK(is_issue IN (0,1))');
   // Make existing installation customers available for work logs without changing installations.
@@ -110,22 +115,36 @@ export function registerWork(app, { db, requireRole, upload }) {
     if (typeof value !== 'boolean') throw fail(400, '이슈 표시를 확인해 주세요.');
     return Number(value);
   };
-  const data = (body, existingCustomerId = null, existingType = null, existingMode = null, existingIssue = null) => {
+  // 담당자·진행 상태·업무 유형·업무 타입은 입력 화면에서 뺐다(2026-12-24). 보내지 않으면 기존 값을 그대로 둔다.
+  const optional = (value, existing, allowed, message) => {
+    if (value === undefined) return existing;
+    if (!allowed.has(value)) throw fail(400, message);
+    return value;
+  };
+  const productValue = (value, existing) => {
+    if (value === undefined) return existing;
+    const name = text(value, '제품', 150);
+    if (name === existing || name === NO_PRODUCT) return name;
+    const row = db.prepare('SELECT name FROM work_products WHERE name=?').get(name);
+    if (!row) throw fail(400, '제품을 선택해 주세요.');
+    return row.name;
+  };
+  const data = (body, original = null) => {
     const c = customer(body.customer_id);
-    if (!c.active && c.id !== existingCustomerId) throw fail(400, '비활성 고객에는 업무일지를 등록할 수 없습니다.');
-    if (!statuses.has(body.status)) throw fail(400, '진행 상태를 확인해 주세요.');
-    const workType = body.work_type ?? existingType;
-    if (!workTypes.has(workType)) throw fail(400, '업무 유형을 선택해 주세요.');
-    const workMode = body.work_mode ?? existingMode;
-    if (!workModes.has(workMode)) throw fail(400, '업무 타입을 선택해 주세요.');
+    if (!c.active && c.id !== original?.customer_id) throw fail(400, '비활성 고객에는 업무일지를 등록할 수 없습니다.');
+    const issueContent = body.issue_content === undefined ? original?.issue_content ?? '' : text(body.issue_content, '이슈 기록', 10000);
+    // 이슈 기록을 새로 적으면 이슈로, 모두 지우면 일반 기록으로 바꾼다. 그대로면 기존 표시를 유지한다.
+    const derivedIssue = issueContent === (original?.issue_content ?? '') ? original?.is_issue ?? null : Number(Boolean(issueContent));
     return {
       customer_id: c.id, work_date: date(body.work_date),
-      title: text(body.title, '업무 제목', 150, true),
-      work_type: workType,
-      work_mode: workMode,
-      owner: text(body.owner, '담당자', 100),
-      status: body.status, content: text(body.content, '업무 내용', 10000),
-      is_issue: issueValue(body.is_issue, existingIssue)
+      title: text(body.title, '내용 요약', 150, true),
+      work_type: optional(body.work_type, original?.work_type ?? null, workTypes, '업무 유형을 확인해 주세요.'),
+      work_mode: optional(body.work_mode, original?.work_mode ?? null, workModes, '업무 타입을 확인해 주세요.'),
+      owner: body.owner === undefined ? original?.owner ?? '' : text(body.owner, '담당자', 100),
+      status: optional(body.status, original?.status ?? 'done', statuses, '진행 상태를 확인해 주세요.'),
+      content: text(body.content, '내용 기록', 10000),
+      is_issue: issueValue(body.is_issue, derivedIssue),
+      product: productValue(body.product, original?.product ?? ''), issue_content: issueContent
     };
   };
   app.get('/api/customers', (_req, res) => {
@@ -168,17 +187,17 @@ export function registerWork(app, { db, requireRole, upload }) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 10000) throw fail(400, '표시 건수를 확인해 주세요.');
     const members = 'SELECT id,name FROM customers WHERE id IN (SELECT value FROM json_each(?))';
     const source = `WITH members AS (${members}), entries AS (
-      SELECT 'work' kind,w.id,w.work_date entry_date,w.title,w.content body,c.id customer_id,c.name customer_name,w.work_type,w.work_mode,w.owner,w.status,${issueSql} issue,w.version,NULL product_version,NULL quantity,NULL completed_on,NULL engineer
+      SELECT 'work' kind,w.id,w.work_date entry_date,w.title,w.content body,c.id customer_id,c.name customer_name,'' owner,w.product,w.issue_content,${issueSql} issue,w.version,NULL product_version,NULL quantity,NULL completed_on,NULL engineer
         FROM work_logs w JOIN members c ON c.id=w.customer_id
       UNION ALL
-      SELECT 'installation',i.id,i.installed_on,i.name,i.notes,c.id,c.name,NULL,NULL,i.contact,i.status,0,i.version,i.product_version,i.quantity,i.completed_on,i.engineer
+      SELECT 'installation',i.id,i.installed_on,i.name,i.notes,c.id,c.name,i.contact,'','',0,i.version,i.product_version,i.quantity,i.completed_on,i.engineer
         FROM installations i JOIN members c ON c.name=TRIM(i.customer) COLLATE NOCASE)`;
     const counts = db.prepare(`${source} SELECT COUNT(*) "all",COALESCE(SUM(issue),0) issue,COALESCE(SUM(kind='work'),0) work,COALESCE(SUM(kind='installation'),0) installation FROM entries`).get(ids);
     const clauses = [], params = [ids];
     if (kind === 'issue') clauses.push('issue=1');
     else if (kind !== 'all') { clauses.push('kind=?'); params.push(kind); }
     if (q) {
-      const pattern = '%' + q.replace(/[\\%_]/g, '\\$&') + '%', fields = ['title', 'body', 'owner', 'product_version', 'engineer'];
+      const pattern = '%' + q.replace(/[\\%_]/g, '\\$&') + '%', fields = ['title', 'body', 'product', 'issue_content', 'owner', 'product_version', 'engineer'];
       clauses.push('(' + fields.map(field => `${field} LIKE ? ESCAPE '\\'`).join(' OR ') + ')');
       params.push(...fields.map(() => pattern));
     }
@@ -201,12 +220,24 @@ export function registerWork(app, { db, requireRole, upload }) {
   });
   app.get('/api/customer-files/:id/download',(req,res)=>{const file=getStoredFile(db,'customer_files',id(req.params.id));if(!file)throw fail(404,'첨부파일을 찾을 수 없습니다.');res.set({'Content-Type':'application/octet-stream','Content-Disposition':`attachment; filename="download"; filename*=UTF-8''${encodeURIComponent(file.name)}`});sendStoredFile(db,'customer_files',file,res);});
   app.delete('/api/customer-files/:id',edit,(req,res)=>{const file=getStoredFile(db,'customer_files',id(req.params.id));if(!file)throw fail(404,'첨부파일을 찾을 수 없습니다.');transaction(db,()=>{deleteUploadChunks(db,'customer_files',file.id);db.prepare('DELETE FROM customer_files WHERE id=?').run(file.id);});res.json({ok:true});});
+  // 업무일지에서 고르는 제품 이름 목록. 라이선스를 관리하는 제품 관리(products)와는 별개다.
+  app.get('/api/work-products', (req, res) => res.json({ products: db.prepare('SELECT id,name FROM work_products ORDER BY name COLLATE NOCASE').all() }));
+  app.post('/api/work-products', edit, (req, res) => {
+    const name = text(req.body.name, '제품 이름', 150, true);
+    if (name === NO_PRODUCT) throw fail(400, '이미 있는 항목입니다.');
+    const added = db.prepare('INSERT OR IGNORE INTO work_products(name,created_at) VALUES(?,?)').run(name, now()).changes;
+    res.status(added ? 201 : 200).json({ product: db.prepare('SELECT id,name FROM work_products WHERE name=?').get(name) });
+  });
+  app.delete('/api/work-products/:id', edit, (req, res) => {
+    if (!db.prepare('DELETE FROM work_products WHERE id=?').run(id(req.params.id)).changes) throw fail(404, '제품 이름을 찾을 수 없습니다.');
+    res.json({ ok: true });
+  });
   app.get('/api/work-logs', (req, res) => {
     const clauses = [], params = [], q = text(req.query.q, '검색어', 200);
     if (q) {
       const pattern = '%' + q.replace(/[\\%_]/g, '\\$&') + '%';
-      clauses.push("(w.title LIKE ? ESCAPE '\\' OR w.content LIKE ? ESCAPE '\\' OR c.name LIKE ? ESCAPE '\\' OR w.owner LIKE ? ESCAPE '\\')");
-      params.push(pattern, pattern, pattern, pattern);
+      clauses.push("(w.title LIKE ? ESCAPE '\\' OR w.content LIKE ? ESCAPE '\\' OR c.name LIKE ? ESCAPE '\\' OR w.product LIKE ? ESCAPE '\\' OR w.issue_content LIKE ? ESCAPE '\\')");
+      params.push(pattern, pattern, pattern, pattern, pattern);
     }
     if (req.query.customer_id) { clauses.push('w.customer_id=?'); params.push(customer(req.query.customer_id).id); }
     if (req.query.status) {
@@ -221,9 +252,11 @@ export function registerWork(app, { db, requireRole, upload }) {
       if (!workModes.has(req.query.work_mode)) throw fail(400, '업무 타입을 확인해 주세요.');
       clauses.push('w.work_mode=?'); params.push(req.query.work_mode);
     }
+    if (req.query.product) { clauses.push('w.product=?'); params.push(req.query.product === 'none' ? '' : text(req.query.product, '제품', 150)); }
+    if (req.query.issue) { if (req.query.issue !== '1') throw fail(400, '이슈 조건을 확인해 주세요.'); clauses.push(`${issueSql}=1`); }
     if (req.query.from) { clauses.push('w.work_date>=?'); params.push(date(req.query.from)); }
     if (req.query.to) { clauses.push('w.work_date<=?'); params.push(date(req.query.to)); }
-    const list = listing(req.query, {work_date:'w.work_date',customer:'c.name COLLATE NOCASE',title:'w.title COLLATE NOCASE',work_type:'w.work_type',work_mode:'w.work_mode',owner:'w.owner COLLATE NOCASE',status:'w.status',updated_at:'w.updated_at'}, 'work_date', 'desc', 'w.id');
+    const list = listing(req.query, {work_date:'w.work_date',customer:'c.name COLLATE NOCASE',product:'w.product COLLATE NOCASE',title:'w.title COLLATE NOCASE',work_type:'w.work_type',work_mode:'w.work_mode',owner:'w.owner COLLATE NOCASE',status:'w.status',updated_at:'w.updated_at'}, 'work_date', 'desc', 'w.id');
     const where = clauses.length ? 'WHERE ' + clauses.join(' AND ') : '';
     const from = `FROM work_logs w JOIN customers c ON c.id=w.customer_id ${where}`;
     res.json({
@@ -234,14 +267,14 @@ export function registerWork(app, { db, requireRole, upload }) {
   app.get('/api/work-logs/:id', (req, res) => res.json({ log: log(req.params.id) }));
   app.post('/api/work-logs', edit, (req, res) => {
     const values = data(req.body), stamp = now();
-    const result = db.prepare('INSERT INTO work_logs(customer_id,work_date,title,work_type,work_mode,owner,status,content,is_issue,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    const result = db.prepare('INSERT INTO work_logs(customer_id,work_date,title,work_type,work_mode,owner,status,content,is_issue,product,issue_content,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
       .run(...Object.values(values), req.user.id, req.user.id, stamp, stamp);
     res.status(201).json({ log: log(result.lastInsertRowid) });
   });
   app.put('/api/work-logs/:id', edit, (req, res) => {
-    const original = log(req.params.id), values = data(req.body, original.customer_id, original.work_type, original.work_mode, original.is_issue);
+    const original = log(req.params.id), values = data(req.body, original);
     if (original.version !== Number(req.body.version)) throw fail(409, '다른 사용자가 수정했습니다. 최신 업무일지를 다시 열어 주세요.');
-    db.prepare('UPDATE work_logs SET customer_id=?,work_date=?,title=?,work_type=?,work_mode=?,owner=?,status=?,content=?,is_issue=?,version=version+1,updated_by=?,updated_at=? WHERE id=?')
+    db.prepare('UPDATE work_logs SET customer_id=?,work_date=?,title=?,work_type=?,work_mode=?,owner=?,status=?,content=?,is_issue=?,product=?,issue_content=?,version=version+1,updated_by=?,updated_at=? WHERE id=?')
       .run(...Object.values(values), req.user.id, now(), original.id);
     res.json({ log: log(original.id) });
   });
