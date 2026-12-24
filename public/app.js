@@ -368,6 +368,19 @@ new MutationObserver(()=>{if(!columnResizeFrame)columnResizeFrame=requestAnimati
 // 두 번 누르면 기본 너비로 돌아가고, 너비는 화면별로 브라우저에 저장한다. 좁은 화면(세로 배치)에서는 경계를 숨긴다.
 const SPLIT_MIN_WIDTH=140,SPLIT_MAIN_MIN=360;
 const splitLayouts=[{container:'.explorer',side:'.folder-tree',key:()=>'portal-library-tree-width'},{container:'.classified-panel',side:'.classified-sidebar',key:()=>'portal-split-width:'+state.view}];
+// 왼쪽 목록은 스크롤해도 화면에 고정된다(styles.css의 --side-top). 목록을 다시 그려도 보던 위치를 지키고,
+// 왼쪽에서 항목을 고르면 오른쪽 내용을 처음부터 보여 준다.
+const sideScroll=new Map();let sidePicked=false;
+document.addEventListener('click',event=>{sidePicked=Boolean(event.target.closest?.('#content .classified-sidebar .category-link,#content .folder-tree-link'));},true);
+function keepSidePosition(container,side){
+  const view=state.view;
+  side.scrollTop=sideScroll.get(view)??0;
+  side.addEventListener('scroll',()=>{if(side.isConnected)sideScroll.set(view,side.scrollTop);},{passive:true});
+  if(!sidePicked)return;
+  sidePicked=false;
+  const hidden=(document.querySelector('.ph-nav,.horizontal-nav')?.offsetHeight??0)-container.getBoundingClientRect().top;
+  if(hidden>0)window.scrollBy(0,-hidden);
+}
 function readSplitWidth(key){try{const value=Number(localStorage.getItem(key));return Number.isFinite(value)&&value>0?value:null;}catch{return null;}}
 function saveSplitWidth(key,value){try{if(value==null)localStorage.removeItem(key);else localStorage.setItem(key,String(value));}catch{}}
 function enableSplitResize(container,layout){
@@ -378,7 +391,7 @@ function enableSplitResize(container,layout){
   const refitTables=()=>container.querySelectorAll('table.columns-sized').forEach(table=>{if(table._columnWidths)applyColumnWidths(table,table._columnWidths);});
   const apply=value=>{if(value==null)container.style.removeProperty('--side-width');else container.style.setProperty('--side-width',clamp(value)+'px');};
   const handle=document.createElement('div');handle.className='explorer-splitter';handle.tabIndex=0;handle.setAttribute('role','separator');handle.setAttribute('aria-orientation','vertical');handle.setAttribute('aria-label','왼쪽 영역 너비 조정');handle.title='끌어서 왼쪽 영역 너비 조정 · 두 번 누르면 기본 너비';
-  const place=()=>{const vertical=getComputedStyle(container).display!=='grid';handle.hidden=vertical;if(!vertical)handle.style.left=(side.offsetLeft+side.offsetWidth-5)+'px';};
+  const place=()=>{container.style.setProperty('--side-top',(document.querySelector('.ph-nav,.horizontal-nav')?.offsetHeight??0)+'px');const vertical=getComputedStyle(container).display!=='grid';handle.hidden=vertical;if(!vertical)handle.style.left=(side.offsetLeft+side.offsetWidth-5)+'px';};
   const current=()=>side.getBoundingClientRect().width;
   handle.addEventListener('pointerdown',event=>{
     event.preventDefault();
@@ -391,7 +404,7 @@ function enableSplitResize(container,layout){
   handle.addEventListener('dblclick',()=>{saveSplitWidth(key,null);apply(null);place();refitTables();});
   handle.addEventListener('keydown',event=>{if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;event.preventDefault();const next=clamp(current()+(event.key==='ArrowRight'?10:-10));apply(next);saveSplitWidth(key,next);place();refitTables();});
   apply(readSplitWidth(key));
-  container.append(handle);place();
+  container.append(handle);place();keepSidePosition(container,side);
   if(window.ResizeObserver)new ResizeObserver(place).observe(side);else window.addEventListener('resize',place);
 }
 function enableTreeResize(explorer){enableSplitResize(explorer,splitLayouts[0]);}

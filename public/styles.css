@@ -443,3 +443,13 @@ dialog:has(.work-book){max-width:1080px}
 .history-issue-note{margin-top:12px;padding:10px 14px;border-radius:8px;background:#fdf1f0}.history-issue-note strong{color:var(--danger);font-size:.875rem}[data-theme=dark] .history-issue-note{background:#3a2221}
 @media(max-width:720px){.work-book{height:auto;overflow:visible;display:grid;gap:4px}.work-page{position:relative;left:auto;right:auto;min-width:0;box-shadow:none;transition:none}.work-page.unopened,.work-page:not(.current) .work-pane{display:none}.work-pane{height:auto;min-height:330px;padding:16px}.work-face,.previous .work-face{position:static;display:flex;flex-direction:row;align-items:center;gap:8px;width:100%;min-height:44px;padding:8px 12px}.work-face strong,.work-face span,.previous .work-face span{writing-mode:horizontal-tb;font-size:.875rem;white-space:nowrap}.work-face span{flex:1;min-width:0}}
 @media(prefers-reduced-motion:reduce){.work-page{transition:none}}
+/* 왼쪽 목록 고정(2026-12-24): 아래로 스크롤해도 자료 폴더·분류·고객 목록이 상단 메뉴 밑에 머문다. 목록이 길면 목록 안에서 따로 스크롤한다. */
+@media(min-width:721px){
+.explorer,.classified-panel{overflow:clip}
+.explorer>.folder-tree,.classified-panel>.classified-sidebar{position:sticky;top:var(--side-top,0px);align-self:start;max-height:calc(100vh - var(--side-top,0px));overflow:hidden auto;grid-area:1/1}
+.explorer>.explorer-main,.classified-panel>.classified-main{grid-area:1/2;min-width:0}
+.explorer::before,.classified-panel::before{content:"";grid-area:1/1;border-right:1px solid var(--line);background:#fafcfb}
+.explorer::before{background:#fafbf9}[data-theme=dark] .explorer::before{background:#1a2c22}[data-theme=dark] .classified-panel::before{background:#15261c}
+.explorer.side-collapsed::before,.classified-panel.side-collapsed::before{display:none}
+.explorer.side-collapsed>.explorer-main,.classified-panel.side-collapsed>.classified-main{grid-column:1}
+}
