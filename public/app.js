@@ -4,7 +4,7 @@ import { createMeetings } from './meetings.js';
 import { createDrafts } from './drafts.js';
 import { createProducts } from './products.js';
 import { notificationHtml } from './notifications.js';
-import { layoutMode, setLayoutMode, portalShellHtml, portalNavHtml, portalHeroHtml, portalSearch, portalCalendarHtml, seoulToday, kindView, portalNoticesHtml } from './portal-layout.js';
+import { layoutMode, setLayoutMode, portalShellHtml, portalNavHtml, portalHeroHtml, portalSearch, portalCalendarHtml, seoulToday, kindView, portalNoticesHtml, noticeCountHtml } from './portal-layout.js';
 import { orderedMenuIds, moveMenuId, visibleMenuIds } from './navigation.js';
 const root=document.querySelector('#app'), modal=document.querySelector('#modal');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -60,7 +60,8 @@ async function saveQuickMenus(ids){const saved=await api('/menu-settings/quick',
 function renderQuickMenuSettings(){const box=document.querySelector('#settings-quick-menus');if(!box)return;const chosen=new Set(state.user.quick_menus??[]),shown=new Set(shownMenuOrder());box.innerHTML=`<p class="help-line">체크한 메뉴가 포털형 첫 화면 검색창 아래 '자주 쓰는 메뉴'에 표시됩니다(표시 순서는 각자의 메뉴 순서를 따름). 숨긴 메뉴는 체크해도 표시되지 않습니다.</p><div class="quick-menu-options">${quickMenuCandidates().map(([id,label,external,parent])=>`<label class="quick-menu-option ${shown.has(parent)?'':'menu-off'}"><input type="checkbox" data-quick-menu="${esc(id)}" ${chosen.has(id)?'checked':''}> ${esc(label)}${external?' <small>↗</small>':''}${shown.has(parent)?'':' <small>(숨긴 메뉴)</small>'}</label>`).join('')}</div>`;}
 // 첫 화면 공지 사항: 첫 화면에 올 때와 5분마다(화면이 보일 때만) 새로 읽는다.
 const portalNotices={data:null,open:false,closed:null};
-function drawPortalNotices(){const box=document.querySelector('#portal-notices');if(box&&portalNotices.data)box.innerHTML=portalNoticesHtml({...portalNotices.data,open:portalNotices.open,closed:portalNotices.closed,canEdit:state.user.role!=='viewer'});}
+function drawPortalNotices(){const box=document.querySelector('#portal-notices');if(box&&portalNotices.data)box.innerHTML=portalNoticesHtml({...portalNotices.data,open:portalNotices.open,closed:portalNotices.closed,canEdit:state.user.role!=='viewer'});
+  const count=document.querySelector('#portal-notice-count');if(count&&portalNotices.data)count.innerHTML=noticeCountHtml(portalNotices.data);}
 async function renderPortalNotices(){if(!document.querySelector('#portal-notices'))return;
   try{const [notices,leave]=await Promise.all([api('/notices'),state.user.role==='admin'?api('/leave').catch(error=>({configured:true,error:error.message})):null]);portalNotices.data={...notices,leave};drawPortalNotices();}
   catch(error){const box=document.querySelector('#portal-notices');if(box)box.innerHTML=`<p class="ph-notice-empty">공지 사항을 불러오지 못했습니다: ${esc(error.message)}</p>`;}}

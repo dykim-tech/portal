@@ -7,7 +7,7 @@ import { createPortal } from '../server/app.mjs';
 import { koreaDate } from '../server/db.mjs';
 import { moveNotesToTodos } from '../server/notes.mjs';
 import { eventsAround, readCalendar, CALENDAR_STALE_MS } from '../server/notices.mjs';
-import { noticeWhen, portalNoticesHtml } from '../public/portal-layout.js';
+import { noticeWhen, noticeCountHtml, portalNoticesHtml } from '../public/portal-layout.js';
 
 const day = (date, days) => new Date(Date.parse(date + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10);
 
@@ -108,6 +108,7 @@ test('notice panel: ten lines, more button, escaping and edit rights', () => {
   const pinned = portalNoticesHtml({ notices, leave });
   assert.equal(count(pinned), 10); assert.match(pinned, /나머지 3건 더 보기/); assert.match(pinned, /13건/);
   assert.match(pinned, /<ul><li><span class="ph-notice-kind leave">연차<\/span><span class="ph-notice-text">잔여 <b>10\.5일<\/b> · 사용 4\.5일 · 연간 15일 \(2026년도\)/); assert.match(pinned, /엑셀 저장 12\.24/);
+  assert.equal(noticeCountHtml({ notices, leave }), '공지 사항 <b>13건</b>이 있습니다.'); assert.equal(noticeCountHtml({ notices: [] }), '공지 사항이 없습니다.');
   assert.match(portalNoticesHtml({ notices: [], leave: { configured: true, error: '<파일 없음>' } }), /연차 정보를 읽지 못했습니다: &lt;파일 없음/);
   assert.doesNotMatch(portalNoticesHtml({ notices, leave: { configured: false } }), /연차/);
   assert.match(portalNoticesHtml({ notices: [], outlook: { at: null, stale: true } }), /Outlook 일정을 읽지 못하고 있습니다/);

@@ -67,7 +67,7 @@ export function portalHeroHtml({ user, d, names, shown, chips = [] }) {
   const tileHtml = tiles.filter(([id]) => visible.has(id)).map(([id, sub]) => `<button type="button" class="ph-tile" data-view="${id}">${portalIcon(id)}<strong>${esc(names.get(id))}</strong><small>${esc(sub)}</small></button>`).join('');
   return `<section class="ph-hero"><div class="ph-hero-row">
       <div class="ph-hero-text"><div><p class="ph-eyebrow">나의 업무를 잇는 작업 공간</p><h1>필요한 업무를,<br><span>한 곳에서 빠르게</span></h1>
-        <p class="ph-lead">${esc(user.name)}님, 오늘은 ${esc(today)}입니다. 읽지 않은 알림 <b>${d.counts.unread}건</b>이 있습니다.</p></div>
+        <p class="ph-lead">${esc(user.name)}님, 오늘은 ${esc(today)}입니다. <span id="portal-notice-count"></span></p></div>
         <div><form class="ph-search" id="portal-search" role="search"><input name="q" maxlength="100" placeholder="포털 전체(기록 내용·자료·첨부 파일 이름)에서 찾아보세요" aria-label="포털 통합 검색"><button type="submit">검색 ${portalIcon('search', 20)}</button></form>
         <p class="ph-search-msg" id="portal-search-msg" role="status" aria-live="polite" hidden></p></div>
         ${chipHtml ? `<div class="ph-chips"><span>자주 쓰는 메뉴</span>${chipHtml}</div>` : ''}</div>
@@ -135,8 +135,11 @@ function leaveNoticeHtml(leave) {
   const text = leave.error ? `연차 정보를 읽지 못했습니다: ${esc(leave.error)}` : `잔여 <b>${days(leave.remaining_days)}</b> · 사용 ${days(leave.used_days)} · 연간 ${days(leave.annual_days)}${leave.year ? ` (${Number(leave.year)}년도)` : ''}`;
   return `<li><span class="ph-notice-kind leave">연차</span><span class="ph-notice-text">${text}</span>${saved ? `<span class="ph-notice-when">엑셀 저장 ${esc(saved)}</span>` : ''}</li>`;
 }
+// 공지 건수(연차 줄 포함): 공지 사항 제목과 인사말 줄이 같은 값을 쓴다.
+export const noticeTotal = ({ notices, leave }) => notices.length + (leave?.configured ? 1 : 0);
+export const noticeCountHtml = data => noticeTotal(data) ? `공지 사항 <b>${noticeTotal(data)}건</b>이 있습니다.` : '공지 사항이 없습니다.';
 export function portalNoticesHtml({ notices, today = seoulToday(), limit = 10, outlook = null, leave = null, open = false, canEdit = false, closed = null }) {
-  const pinned = leave?.configured ? leaveNoticeHtml(leave) : '', total = notices.length + (pinned ? 1 : 0);
+  const pinned = leave?.configured ? leaveNoticeHtml(leave) : '', total = noticeTotal({ notices, leave });
   const rows = pinned + (open ? notices : notices.slice(0, limit - (pinned ? 1 : 0))).map(n => {
     const text = n.kind === 'event' ? `<span class="ph-notice-text">${esc(n.title)}</span>` : `<button type="button" class="ph-notice-text" data-action="dashboard-work" data-id="${Number(n.id)}" title="업무일지 열기">${esc(n.customer)} · ${esc(n.title)}</button>`;
     const when = n.kind === 'event' ? esc(noticeWhen(n, today)) : n.kind === 'log' ? '어제' : esc(n.date.slice(5).replace('-', '.'));
