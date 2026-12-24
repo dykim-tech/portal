@@ -120,18 +120,24 @@ export function portalCalendarHtml({ year, month, holidays = [], events = [], to
     <p class="ph-cal-source">${error ? `<span class="ph-cal-error">${esc(error)}</span> ` : ''}${source ? `공휴일 출처: ${esc(source)}${updated ? ` (${esc(updated)} 받음)` : ''}` : ''}</p>`;
 }
 
-// 첫 화면 공지 사항(2026-12-24, 메모장 자리): 오늘 Outlook 일정, 종료하지 않은 이슈, 어제 업무일지. 서버(/api/notices)가 순서를 정한다.
+// 첫 화면 공지 사항(2026-12-24, 메모장 자리): 어제부터 7일 뒤까지의 Outlook 일정, 종료하지 않은 이슈, 어제 업무일지. 서버(/api/notices)가 순서를 정한다.
 const noticeKinds = { event: '일정', issue: '이슈', log: '기록' };
-export function portalNoticesHtml({ notices, limit = 10, outlook = null, open = false, canEdit = false, closed = null }) {
+// 하루 일정은 어제·오늘·내일이나 날짜(요일)로, 여러 날 일정은 기간으로 적는다.
+export function noticeWhen(n, today) {
+  const short = date => date.slice(5).replace('-', '.'), away = Math.round((Date.parse(n.date) - Date.parse(today)) / 86400000);
+  if (n.until > n.date) return `${short(n.date)} ~ ${short(n.until)}`;
+  return ({ '-1': '어제', 0: '오늘', 1: '내일' }[away] ?? `${short(n.date)} (${weekdayNames[new Date(n.date + 'T00:00:00Z').getUTCDay()]})`) + (n.time ? ' ' + n.time : '');
+}
+export function portalNoticesHtml({ notices, today = seoulToday(), limit = 10, outlook = null, open = false, canEdit = false, closed = null }) {
   const rows = (open ? notices : notices.slice(0, limit)).map(n => {
     const text = n.kind === 'event' ? `<span class="ph-notice-text">${esc(n.title)}</span>` : `<button type="button" class="ph-notice-text" data-action="dashboard-work" data-id="${Number(n.id)}" title="업무일지 열기">${esc(n.customer)} · ${esc(n.title)}</button>`;
-    const when = n.kind === 'event' ? '오늘' + (n.time ? ' ' + esc(n.time) : '') : n.kind === 'log' ? '어제' : esc(n.date.slice(5).replace('-', '.'));
+    const when = n.kind === 'event' ? esc(noticeWhen(n, today)) : n.kind === 'log' ? '어제' : esc(n.date.slice(5).replace('-', '.'));
     return `<li><span class="ph-notice-kind ${n.kind}">${noticeKinds[n.kind]}</span>${text}<span class="ph-notice-when">${when}</span>${n.kind === 'issue' && canEdit ? `<button type="button" class="ph-notice-close" data-action="notice-issue" data-id="${Number(n.id)}" data-version="${Number(n.version)}" data-closed="1" aria-label="이슈 종료: ${esc(n.title)}">이슈 종료</button>` : ''}</li>`;
   }).join('');
   const checked = outlook?.at ? new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(outlook.at)) : '';
   const status = !outlook ? '' : outlook.stale ? `<span class="ph-notice-warn">Outlook 일정을 읽지 못하고 있습니다${checked ? ` (마지막 확인 ${esc(checked)})` : ''}</span>` : `<span>Outlook 일정 확인 ${esc(checked)}</span>`;
   return `<div class="ph-notice-head"><h2>공지 사항 <b>${notices.length}건</b></h2>${status}</div>
-    ${rows ? `<ul>${rows}</ul>` : '<p class="ph-notice-empty">오늘 공지할 내용이 없습니다.</p>'}
+    ${rows ? `<ul>${rows}</ul>` : '<p class="ph-notice-empty">공지할 내용이 없습니다.</p>'}
     ${notices.length > limit ? `<button type="button" class="ph-notice-more" data-action="notice-more" aria-expanded="${open}">${open ? `${limit}줄만 보기` : `나머지 ${notices.length - limit}건 더 보기`}</button>` : ''}
     ${closed ? `<p class="ph-notice-undo" role="status">이슈를 종료해 공지에서 내렸습니다. 고객관리 기록은 그대로 남습니다. <button type="button" data-action="notice-issue" data-id="${Number(closed.id)}" data-version="${Number(closed.version)}" data-closed="0">되돌리기</button></p>` : ''}`;
 }

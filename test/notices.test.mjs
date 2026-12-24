@@ -6,20 +6,24 @@ import { join } from 'node:path';
 import { createPortal } from '../server/app.mjs';
 import { koreaDate } from '../server/db.mjs';
 import { moveNotesToTodos } from '../server/notes.mjs';
-import { eventsOn, readCalendar, CALENDAR_STALE_MS } from '../server/notices.mjs';
-import { portalNoticesHtml } from '../public/portal-layout.js';
+import { eventsAround, readCalendar, CALENDAR_STALE_MS } from '../server/notices.mjs';
+import { noticeWhen, portalNoticesHtml } from '../public/portal-layout.js';
 
 const day = (date, days) => new Date(Date.parse(date + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10);
 
-test('Outlook events: only those that touch today, all-day first, end is exclusive', () => {
+test('Outlook events: yesterday to seven days ahead, exclusive end, same day and title merged', () => {
   const e = (start, end, title, all_day = false) => ({ start, end, title, all_day });
-  const picked = eventsOn([
-    e('2026-12-24T14:00', '2026-12-24T15:00', '[방문] 오후'), e('2026-12-24T09:00', '2026-12-24T10:00', '[원격]동희산업 작업'),
-    e('2026-12-23T00:00', '2026-12-24T00:00', '어제 종일', true), e('2026-12-24T00:00', '2026-12-25T00:00', '오늘 종일', true),
-    e('2026-12-25T00:00', '2026-12-26T00:00', '내일 종일', true), e('2026-12-23T22:00', '2026-12-24T02:00', '밤샘 작업'),
-    e('2026-12-24T00:00', '2026-12-24T00:00', '0분 일정'), e('bad', 'bad', '형식 오류'), e('2026-12-24T11:00', '2026-12-24T12:00', '  '), null
+  const picked = eventsAround([
+    e('2026-12-28T00:00', '2026-12-31T00:00', '[기타] 사흘', true), e('2026-12-25T00:00', '2026-12-26T00:00', '내일 종일', true),
+    e('2026-12-24T14:00', '2026-12-24T15:00', '[방문] 오후'), e('2026-12-24T09:00', '2026-12-24T10:00', '[원격]동희산업 작업'), e('2026-12-24T16:00', '2026-12-24T17:00', '[원격]동희산업  작업 '),
+    e('2026-12-22T00:00', '2026-12-23T00:00', '그제 종일', true), e('2026-12-23T00:00', '2026-12-24T00:00', '어제 종일', true), e('2026-12-23T00:00', '2026-12-24T00:00', '어제 종일', true),
+    e('2026-12-23T22:00', '2026-12-24T02:00', '밤샘 작업'), e('2026-12-24T00:00', '2026-12-24T00:00', '0분 일정'),
+    e('2026-12-31T23:00', '2027-01-01T01:00', '7일 뒤'), e('2027-01-01T00:00', '2027-01-02T00:00', '8일 뒤', true),
+    e('bad', 'bad', '형식 오류'), e('2026-12-24T11:00', '2026-12-24T12:00', '  '), null
   ], '2026-12-24');
-  assert.deepEqual(picked.map(n => [n.title, n.time]), [['오늘 종일', ''], ['밤샘 작업', ''], ['0분 일정', '00:00'], ['[원격]동희산업 작업', '09:00'], ['[방문] 오후', '14:00']]);
+  assert.deepEqual(picked.map(n => [n.title, noticeWhen(n, '2026-12-24')]), [['어제 종일', '어제'], ['밤샘 작업', '12.23 ~ 12.24'], ['0분 일정', '오늘 00:00'], ['[원격]동희산업 작업', '오늘 09:00'], ['[방문] 오후', '오늘 14:00'],
+    ['내일 종일', '내일'], ['[기타] 사흘', '12.28 ~ 12.30'], ['7일 뒤', '12.31 ~ 01.01']]);
+  assert.equal(noticeWhen({ date: '2026-12-26', until: '2026-12-26', time: '' }, '2026-12-24'), '12.26 (토)');
 });
 
 test('notices: today events, open issues, yesterday logs; closing an issue keeps the record', async () => {
@@ -51,6 +55,10 @@ test('notices: today events, open issues, yesterday logs; closing an issue keeps
     write(new Date().toISOString());
     data = await list();
     assert.deepEqual([data.notices[0].kind, data.notices[0].title, data.notices[0].time, data.outlook.stale], ['event', '[원격]동희산업 작업', '10:00', false]);
+    // 이슈는 오늘 일정 다음, 다가올 일정과 어제 일정보다 앞에 온다
+    const allDay = (from, days, title) => ({ start: day(today, from) + 'T00:00', end: day(today, from + days) + 'T00:00', all_day: true, title });
+    writeFileSync(join(dataDir, 'mailer', 'calendar.json'), JSON.stringify({ at: new Date().toISOString(), events: [allDay(-1, 1, '어제 일정'), allDay(1, 1, '내일 일정'), allDay(0, 1, '오늘 일정'), allDay(4, 3, '여러 날')] }));
+    assert.deepEqual((await list()).notices.map(n => n.title), ['오늘 일정', '어제 이슈', '오래된 이슈', '내일 일정', '여러 날', '어제 일정', '어제 기록']);
     // Outlook 일정은 관리자에게만 보낸다
     const seen = await list(viewer);
     assert.equal(seen.outlook, null); assert.equal(seen.notices.some(n => n.kind === 'event'), false);
