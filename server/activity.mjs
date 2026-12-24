@@ -2,7 +2,7 @@ import { koreaDate } from './db.mjs';
 
 const views = {
   installations: '설치관리', library: '자료 관리', items: '자산 관리',
-  work: '업무관리', meetings: '회의록', drafts: '업무기안', reports: '리포트', users: '사용자 관리', backups: '백업/복구'
+  work: '고객관리', meetings: '회의록', drafts: '업무기안', reports: '리포트', users: '사용자 관리', backups: '백업/복구'
 };
 const resourceViews = {
   installations: 'installations', 'installation-files': 'installations',

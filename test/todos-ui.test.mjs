@@ -45,7 +45,7 @@ test('TO-DO List has its own screen and work logs stay directly visible',async()
     requests.length=0;
     state.view='work';
     await extras.renderWork();
-    assert.match(content.innerHTML,/<h1>업무관리<\/h1>/);
+    assert.match(content.innerHTML,/<h1>고객관리<\/h1>/);
     assert.match(content.innerHTML,/업무일지/);
     assert.doesNotMatch(content.innerHTML,/class="todo-grid"/);
     assert.equal(requests.some(path=>path.startsWith('/todos?')),false);

@@ -1,7 +1,7 @@
 export function createExtras(ctx) {
-  const { api, esc, state, features, canEdit, openDialog, input, toast, fmt, pageHead, renderItems, renderInstallations, renderView, modal, listingQuery, decorateListing } = ctx;
+  const { api, esc, state, features, canEdit, openDialog, input, toast, fmt, pageHead, renderItems, renderInstallations, renderView, modal, listingQuery, decorateListing, decorateBulk } = ctx;
   const cache = { items: [], installations: [] };
-  const work = { customer: null, customers: [], page: 1, filters: {}, selected: null, selectedCustomer: null };
+  const work = { customer: null, customers: [], page: 1, filters: {}, selected: null, selectedCustomer: null, find: '', history: null, historyKind: 'all', historyQuery: '', historyLimit: 200, historyRequest: 0 };
   const todo = { items: [], today: '', todayOpen: 0 };
   const todoSaves = new WeakMap();
   const todoSizeKey=id=>`portal-todo-size-${state.user.id}-${id}`;
@@ -298,7 +298,7 @@ export function createExtras(ctx) {
     for(const file of files){const body=new FormData();body.append('file',file);await api(`/customers/${work.customer}/files`,{method:'POST',body});}
     await renderWork();toast('고객 정보에 파일을 첨부했습니다.');
   }
-  // 업무관리 왼쪽 고객 목록 접기/펴기(전체 메뉴와 같은 « » 버튼). 상태는 이 브라우저에 기억한다.
+  // 고객관리 왼쪽 고객 목록 접기/펴기(전체 메뉴와 같은 « » 버튼). 상태는 이 브라우저에 기억한다.
   const workCustomersKey = 'portal-work-customers-collapsed';
   const workCustomersCollapsed = () => { try { return localStorage.getItem(workCustomersKey) === '1'; } catch { return false; } };
   const chevron = side => `<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><path d="${side === 'left' ? 'M10.5 5 5.5 10l5 5M15.5 5l-5 5 5 5' : 'M4.5 5l5 5-5 5M9.5 5l5 5-5 5'}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -309,20 +309,104 @@ export function createExtras(ctx) {
     try { localStorage.setItem(workCustomersKey, collapsed ? '1' : '0'); } catch {}
     panel.querySelector(collapsed ? '.side-toggle-open' : '.classified-sidebar .side-toggle')?.focus();
   }
-  async function renderWork() {
-    const [customers, result] = await Promise.all([
-      api('/customers'),
-      api('/work-logs?' + new URLSearchParams({ ...work.filters, customer_id: work.customer ?? '', ...listingQuery('work', work.page) }))
-    ]);
-    if (state.view !== 'work') return;
-    work.customers = customers.customers;
-    const f = work.filters;
-    const selectedCustomer=work.customers.find(c=>c.id===Number(work.customer));
-    const customerOptions = `<option value="">전체 고객</option>${work.customers.map(c => `<option value="${c.id}" ${Number(work.customer) === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}`;
+  // 고객관리(2026-12-24): 왼쪽에서 고객을 고르면 고객 정보와 날짜별 히스토리(업무일지·설치 정보)를 한 화면에 보여 준다.
+  // '전체 고객'에서는 기존 업무일지 표와 검색 조건을 그대로 쓴다.
+  const historyKinds = [['all', '전체'], ['issue', '이슈만'], ['work', '업무일지'], ['installation', '설치 정보']];
+  const customerById = id => work.customers.find(c => c.id === Number(id));
+  // 상위 고객이 목록에 없으면(숨긴 고객) 하위 고객도 상위처럼 보여 준다.
+  const parentCustomer = c => c?.parent_id ? customerById(c.parent_id) : undefined;
+  const childCustomers = id => work.customers.filter(c => c.parent_id === id);
+  const shortCustomerName = c => { const parent = parentCustomer(c); return parent && c.name.startsWith(parent.name + ' ') ? c.name.slice(parent.name.length + 1) : c.name; };
+  const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
+  const options = (entries, selected) => entries.map(([key, label]) => `<option value="${esc(key)}" ${String(selected ?? '') === String(key) ? 'selected' : ''}>${esc(label)}</option>`).join('');
+  function customerSidebar() {
+    const selected = customerById(work.customer), openId = selected ? (parentCustomer(selected) ?? selected).id : null;
+    const link = (c, child, hidden, count, label) => `<button class="category-link ${child ? 'customer-child' : ''} ${selected?.id === c.id ? 'selected' : ''}" data-action="work-customer" data-id="${c.id}" data-find="${esc(c.name.toLowerCase())}" ${child ? `data-parent="${c.parent_id}"` : ''} ${hidden ? 'hidden' : ''}>${esc(label)} <small>${count}건</small></button>`;
+    const rows = work.customers.filter(c => !parentCustomer(c)).map(c => {
+      const kids = childCustomers(c.id), count = kids.reduce((sum, kid) => sum + kid.log_count, c.log_count);
+      return link(c, false, false, count, c.name + (kids.length ? ` (하위 ${kids.length})` : '')) + kids.map(kid => link(kid, true, openId !== c.id, kid.log_count, shortCustomerName(kid))).join('');
+    }).join('');
+    return `<aside class="classified-sidebar" id="work-customers"><div class="category-title side-title"><span>고객</span><button type="button" class="side-toggle" data-action="work-customers-toggle" aria-controls="work-customers" aria-expanded="true" aria-label="고객 목록 접기" title="고객 목록 접기">${chevron('left')}</button></div><input type="search" id="customer-find" class="customer-find" placeholder="고객 찾기" aria-label="고객 찾기" value="${esc(work.find)}"><button class="category-link ${work.customer === null ? 'selected' : ''}" data-action="work-customer">전체 고객</button>${rows}${canEdit() && work.customer ? `<div class="category-actions"><button class="small" data-action="customer-edit" data-id="${work.customer}">고객 정보 수정</button><button class="small danger" data-action="customer-delete" data-id="${work.customer}">고객 삭제</button></div>` : ''}</aside>`;
+  }
+  // 찾는 동안에는 이름이 맞는 고객과 그 상위 고객을 보이고, 비우면 선택한 고객의 하위만 펼친다.
+  function filterCustomers() {
+    const box = document.querySelector('#customer-find'); if (!box) return;
+    work.find = box.value;
+    const q = box.value.trim().toLowerCase(), selected = customerById(work.customer), openId = selected ? (parentCustomer(selected) ?? selected).id : null;
+    const buttons = [...document.querySelectorAll('#work-customers .category-link[data-id]')];
+    const matched = new Set(buttons.filter(button => button.dataset.find.includes(q)).map(button => button.dataset.id));
+    for (const button of buttons) {
+      const { id, parent } = button.dataset, row = button.closest('.bulk-sidebar-row');
+      (row ?? button).hidden = q ? !(matched.has(id) || (parent ? matched.has(parent) : buttons.some(other => other.dataset.parent === id && matched.has(other.dataset.id)))) : !row && Boolean(parent) && Number(parent) !== openId;
+    }
+  }
+  function customerDetail(c) {
+    return `<section class="customer-detail" aria-label="고객 정보"><div><strong>고객 정보</strong><p>${c.notes ? esc(c.notes) : '등록된 메모가 없습니다.'}</p>${c.contact ? `<small>연락처: ${esc(c.contact)}</small>` : ''}</div><div class="customer-files" data-customer-drop="${c.id}"><strong>첨부파일 · 여기에 파일을 끌어 놓으세요</strong>${(c.files ?? []).map(file => `<div><a href="/api/customer-files/${file.id}/download">${esc(file.name)}</a>${canEdit() ? `<button type="button" class="small danger" data-action="customer-file-delete" data-id="${file.id}">삭제</button>` : ''}</div>`).join('')}</div></section>`;
+  }
+  function historyForm(c, kids) {
+    const target = kids.length ? `<label class="full">대상<select name="customer_id">${options([[c.id, c.name + ' 전체'], ...kids.map(kid => [kid.id, shortCustomerName(kid)])], c.id)}</select></label>` : `<input type="hidden" name="customer_id" value="${c.id}">`;
+    return `<form id="history-form" class="history-form" hidden><div class="form-grid">${input('work_date', '업무일 *', today(), 'type="date" required')}<label>업무 유형 *<select name="work_type" required><option value="">유형을 선택하세요</option>${options(Object.entries(workTypes))}</select></label><label>업무 타입 *<select name="work_mode" required><option value="">타입을 선택하세요</option>${options(Object.entries(workModes))}</select></label><label>진행 상태<select name="status">${options(Object.entries(workStatus), 'planned')}</select></label>${target}${input('title', '제목 *', '', 'required maxlength="150"')}${input('owner', '담당자', state.user.name, 'maxlength="100"')}<label class="full">작업·이슈 내용<textarea name="content" maxlength="10000" rows="5"></textarea></label><label class="checkbox-line full"><input name="is_issue" type="checkbox">이슈로 표시</label></div><div class="error" role="alert"></div><div class="form-actions"><button type="button" data-action="history-form-toggle">취소</button><button class="primary">히스토리에 추가</button></div></form>`;
+  }
+  function historyEntry(row, selected) {
+    const where = row.customer_id === selected.id ? '' : shortCustomerName(customerById(row.customer_id) ?? { name: row.customer_name });
+    const installation = row.kind === 'installation';
+    const meta = installation
+      ? [where, row.product_version, `수량 ${row.quantity}`, row.completed_on && `종료 ${row.completed_on}`, row.engineer && `설치엔지니어 ${row.engineer}`, row.owner && `담당자 ${row.owner}`]
+      : [where, workTypes[row.work_type] ?? '유형 미분류', workModes[row.work_mode] ?? '타입 미분류', row.owner, workStatus[row.status]];
+    const tools = !installation && canEdit() ? `<div class="history-tools"><button type="button" class="link-button" data-action="history-issue" data-id="${row.id}">${row.issue ? '이슈 표시 해제' : '이슈로 표시'}</button><button type="button" class="link-button" data-action="work-log" data-id="${row.id}">수정</button><button type="button" class="link-button history-delete" data-action="work-delete" data-id="${row.id}">삭제</button></div>` : '';
+    return `<article class="history-entry"><div class="history-title">${row.issue ? '<span class="history-issue">이슈</span>' : ''}${installation ? '<span class="badge">설치</span>' : ''}<button type="button" class="link-button" data-action="${installation ? 'installation' : 'work-log'}" data-id="${row.id}">${esc(row.title)}</button></div><p class="history-meta">${meta.filter(Boolean).map(esc).join(' · ')}</p>${row.body ? `<p class="history-body">${esc(row.body)}</p>` : ''}${tools}</article>`;
+  }
+  function historyMarkup(selected) {
+    const { entries, total, counts } = work.history, days = new Map();
+    for (const row of entries) { if (!days.has(row.entry_date)) days.set(row.entry_date, []); days.get(row.entry_date).push(row); }
+    const tabs = historyKinds.map(([key, label]) => `<button type="button" class="small ${work.historyKind === key ? 'primary' : ''}" aria-pressed="${work.historyKind === key}" data-action="history-kind" data-id="${key}">${label} ${counts[key]}</button>`).join('');
+    const list = [...days].map(([date, rows]) => `<section class="history-day"><h3>${esc(date)}</h3><div>${rows.map(row => historyEntry(row, selected)).join('')}</div></section>`).join('');
+    const empty = counts.all ? '<h3>조건에 맞는 기록이 없습니다</h3><p>다른 종류를 고르거나 검색어를 바꿔 보세요.</p>' : '<h3>아직 기록이 없습니다</h3><p>업무일지를 추가하거나 설치 정보를 등록하면 여기에 날짜별로 표시됩니다.</p>';
+    return `<div class="history-head"><h2>히스토리</h2><div class="history-tabs">${tabs}</div></div><form id="history-filter" class="history-filter"><input type="search" name="q" aria-label="히스토리 검색" placeholder="제목, 내용, 담당자" maxlength="200" value="${esc(work.historyQuery)}"><button class="small">찾기</button></form>${list || `<div class="empty">${empty}</div>`}${total > entries.length ? `<div class="footer-row"><span>${total}건 중 ${entries.length}건 표시</span><button type="button" class="small" data-action="history-more">더 보기</button></div>` : ''}`;
+  }
+  const loadHistory = () => api(`/customers/${work.customer}/history?` + new URLSearchParams({ kind: work.historyKind, q: work.historyQuery, limit: work.historyLimit }));
+  // 작성 중인 입력을 지우지 않도록 히스토리 목록만 다시 그린다.
+  async function refreshHistory() {
+    const id = work.customer, request = ++work.historyRequest, history = await loadHistory();
+    const box = document.querySelector('#customer-history');
+    if (state.view !== 'work' || work.customer !== id || request !== work.historyRequest || !box) return;
+    work.history = history;
+    box.innerHTML = historyMarkup(customerById(id));
+  }
+  function resetHistory() { work.historyKind = 'all'; work.historyQuery = ''; work.historyLimit = 200; }
+  function renderCustomer(selected) {
+    const parent = parentCustomer(selected), root = parent ?? selected, kids = childCustomers(root.id);
+    const picker = kids.length ? `<label class="customer-target">하위 고객<select id="customer-target">${options([[root.id, `${root.name} 전체 (하위 기록 모두)`], ...kids.map(kid => [kid.id, shortCustomerName(kid)])], selected.id)}</select></label>` : '';
     document.querySelector('#content').innerHTML =
-      pageHead('CUSTOMER WORK LOG', '업무관리', '고객별 업무일지를 기록하고 진행 상황을 확인하세요.',
+      pageHead('CUSTOMERS', '고객관리', '고객별 작업과 이슈 이력을 날짜별로 확인하세요.', canEdit() ? '<div class="head-actions"><button data-action="customer-new">＋ 고객 등록</button><button class="primary" data-action="history-form-toggle">＋ 기록 추가</button></div>' : '') +
+      `<section class="panel classified-panel work-panel ${workCustomersCollapsed() ? 'side-collapsed' : ''}">${customerSidebar()}<div class="classified-main"><div class="panel-head"><h2><button type="button" class="side-toggle side-toggle-open" data-action="work-customers-toggle" aria-controls="work-customers" aria-expanded="false" aria-label="고객 목록 펴기" title="고객 목록 펴기">${chevron('right')}</button>${esc(selected.name)}</h2></div>${customerDetail(selected)}${picker}${canEdit() ? historyForm(selected, parent ? [] : kids) : ''}<div id="customer-history" class="customer-history">${historyMarkup(selected)}</div></div></section>`;
+    document.querySelector('#customer-target')?.addEventListener('change', event => { work.customer = Number(event.target.value); resetHistory(); renderWork().catch(error => toast(error.message)); });
+    // 장애지원을 고르면 이슈 표시를 미리 켠다.
+    document.querySelector('#history-form [name="work_type"]')?.addEventListener('change', event => { if (event.target.value === 'incident') event.target.form.elements.is_issue.checked = true; });
+  }
+  async function renderWork() {
+    const id = work.customer, request = ++work.historyRequest;
+    let customers, result, history;
+    if (id === null) [customers, result] = await Promise.all([api('/customers'), api('/work-logs?' + new URLSearchParams({ ...work.filters, customer_id: '', ...listingQuery('work', work.page) }))]);
+    else [customers, history] = await Promise.all([api('/customers'), loadHistory()]);
+    if (state.view !== 'work' || request !== work.historyRequest) return;
+    work.customers = customers.customers;
+    if (id !== null) {
+      const selected = customerById(id);
+      if (!selected) { work.customer = null; return renderWork(); } // 다른 화면에서 숨긴 고객
+      work.history = history;
+      renderCustomer(selected);
+      decorateBulk?.();
+    } else renderWorkList(result);
+    const find = document.querySelector('#customer-find');
+    if (find) { find.addEventListener('input', filterCustomers); if (work.find) filterCustomers(); }
+  }
+  function renderWorkList(result) {
+    const f = work.filters;
+    document.querySelector('#content').innerHTML =
+      pageHead('CUSTOMERS', '고객관리', '고객별 작업과 이슈 이력을 날짜별로 확인하세요.',
         canEdit() ? '<div class="head-actions"><button data-action="customer-new">＋ 고객 등록</button><button class="primary" data-action="work-new">＋ 업무일지 작성</button></div>' : '') +
-      `<section class="panel classified-panel work-panel ${workCustomersCollapsed() ? 'side-collapsed' : ''}"><aside class="classified-sidebar" id="work-customers"><div class="category-title side-title"><span>고객</span><button type="button" class="side-toggle" data-action="work-customers-toggle" aria-controls="work-customers" aria-expanded="true" aria-label="고객 목록 접기" title="고객 목록 접기">${chevron('left')}</button></div><button class="category-link ${work.customer === null ? 'selected' : ''}" data-action="work-customer">전체 고객</button>${work.customers.map(c => `<button class="category-link ${Number(work.customer) === c.id ? 'selected' : ''}" data-action="work-customer" data-id="${c.id}">${esc(c.name)} <small>${c.log_count}건</small></button>`).join('')}${canEdit() && work.customer ? '<div class="category-actions"><button class="small" data-action="customer-edit" data-id="' + work.customer + '">고객 정보 수정</button><button class="small danger" data-action="customer-delete" data-id="' + work.customer + '">고객 삭제</button></div>' : ''}</aside><div class="classified-main"><div class="panel-head"><h2><button type="button" class="side-toggle side-toggle-open" data-action="work-customers-toggle" aria-controls="work-customers" aria-expanded="false" aria-label="고객 목록 펴기" title="고객 목록 펴기">${chevron('right')}</button>업무일지 <small>${result.total}건</small>${selectedCustomer ? ` <span class="work-customer-chip">${esc(selectedCustomer.name)}</span>` : ''}</h2></div><form id="work-filter" class="filters"><label>검색<input name="q" placeholder="고객, 제목, 담당자, 업무 내용" value="${esc(f.q)}"></label><label>상태<select name="status"><option value="">모든 상태</option>${Object.entries(workStatus).map(([key, value]) => `<option value="${key}" ${f.status === key ? 'selected' : ''}>${value}</option>`).join('')}</select></label><label>시작일<input name="from" type="date" value="${esc(f.from)}"></label><label>종료일<input name="to" type="date" value="${esc(f.to)}"></label><button class="primary">조회</button><button type="button" data-action="work-reset">초기화</button></form>${result.logs.length ? `<div class="table-wrap"><table><thead><tr><th>업무일</th><th>고객</th><th>제목</th><th>담당자</th><th>상태</th><th>최근 수정</th><th>관리</th></tr></thead><tbody>${result.logs.map(row => `<tr><td>${esc(row.work_date)}</td><td>${esc(row.customer_name)}</td><td><button class="link-button" data-action="work-log" data-id="${row.id}">${esc(row.title)}</button></td><td>${esc(row.owner) || '—'}</td><td><span class="badge">${workStatus[row.status]}</span></td><td>${fmt(row.updated_at)}</td><td>${canEdit() ? `<button class="small danger" data-action="work-delete" data-id="${row.id}">삭제</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty"><h3>표시할 업무일지가 없습니다</h3><p>고객을 선택해 업무 내용을 등록하거나 검색 조건을 바꿔 보세요.</p></div>'}<div class="footer-row"><span>${result.total}건</span><div class="pager"><button class="small" data-action="work-prev" ${work.page <= 1 ? 'disabled' : ''}>이전</button><span>${work.page} / ${Math.max(1, Math.ceil(result.total / 25))}</span><button class="small" data-action="work-next" ${work.page >= Math.ceil(result.total / 25) ? 'disabled' : ''}>다음</button></div></div></div></section>`;
+      `<section class="panel classified-panel work-panel ${workCustomersCollapsed() ? 'side-collapsed' : ''}">${customerSidebar()}<div class="classified-main"><div class="panel-head"><h2><button type="button" class="side-toggle side-toggle-open" data-action="work-customers-toggle" aria-controls="work-customers" aria-expanded="false" aria-label="고객 목록 펴기" title="고객 목록 펴기">${chevron('right')}</button>업무일지 <small>${result.total}건</small></h2></div><form id="work-filter" class="filters"><label>검색<input name="q" placeholder="고객, 제목, 담당자, 업무 내용" value="${esc(f.q)}"></label><label>상태<select name="status"><option value="">모든 상태</option>${Object.entries(workStatus).map(([key, value]) => `<option value="${key}" ${f.status === key ? 'selected' : ''}>${value}</option>`).join('')}</select></label><label>시작일<input name="from" type="date" value="${esc(f.from)}"></label><label>종료일<input name="to" type="date" value="${esc(f.to)}"></label><button class="primary">조회</button><button type="button" data-action="work-reset">초기화</button></form>${result.logs.length ? `<div class="table-wrap"><table><thead><tr><th>업무일</th><th>고객</th><th>제목</th><th>담당자</th><th>상태</th><th>최근 수정</th><th>관리</th></tr></thead><tbody>${result.logs.map(row => `<tr><td>${esc(row.work_date)}</td><td>${esc(row.customer_name)}</td><td>${row.issue ? '<span class="history-issue">이슈</span> ' : ''}<button class="link-button" data-action="work-log" data-id="${row.id}">${esc(row.title)}</button></td><td>${esc(row.owner) || '—'}</td><td><span class="badge">${workStatus[row.status]}</span></td><td>${fmt(row.updated_at)}</td><td>${canEdit() ? `<button class="small danger" data-action="work-delete" data-id="${row.id}">삭제</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty"><h3>표시할 업무일지가 없습니다</h3><p>고객을 선택해 업무 내용을 등록하거나 검색 조건을 바꿔 보세요.</p></div>'}<div class="footer-row"><span>${result.total}건</span><div class="pager"><button class="small" data-action="work-prev" ${work.page <= 1 ? 'disabled' : ''}>이전</button><span>${work.page} / ${Math.max(1, Math.ceil(result.total / 25))}</span><button class="small" data-action="work-next" ${work.page >= Math.ceil(result.total / 25) ? 'disabled' : ''}>다음</button></div></div></div></section>`;
     document.querySelector('#work-filter [name="status"]').closest('label').insertAdjacentHTML('afterend', `<label>업무 유형<select name="work_type"><option value="">모든 유형</option>${Object.entries(workTypes).map(([key, label]) => `<option value="${key}" ${f.work_type === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label>`);
     document.querySelector('#work-filter [name="work_type"]').closest('label').insertAdjacentHTML('afterend', `<label>업무 타입<select name="work_mode"><option value="">모든 타입</option>${Object.entries(workModes).map(([key, label]) => `<option value="${key}" ${f.work_mode === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label>`);
     const table = document.querySelector('#content .classified-main table');
@@ -331,23 +415,27 @@ export function createExtras(ctx) {
       result.logs.forEach((row, index) => table.tBodies[0].rows[index].cells[3].insertAdjacentHTML('beforebegin', `<td>${workTypes[row.work_type] ?? '미분류'}</td><td>${workModes[row.work_mode] ?? '미분류'}</td>`));
     }
     decorateListing('work', result.total, result.page);
-    if(selectedCustomer){
-      const details=`<section class="customer-detail" aria-label="고객 정보"><div><strong>${esc(selectedCustomer.name)} · 고객 정보</strong><p>${selectedCustomer.notes?esc(selectedCustomer.notes):'등록된 메모가 없습니다.'}</p>${selectedCustomer.contact?`<small>연락처: ${esc(selectedCustomer.contact)}</small>`:''}</div><div class="customer-files" data-customer-drop="${selectedCustomer.id}"><strong>첨부파일 · 여기에 파일을 끌어 놓으세요</strong>${(selectedCustomer.files??[]).map(file=>`<div><a href="/api/customer-files/${file.id}/download">${esc(file.name)}</a>${canEdit()?`<button type="button" class="small danger" data-action="customer-file-delete" data-id="${file.id}">삭제</button>`:''}</div>`).join('')}</div></section>`;
-      document.querySelector('#content .classified-main .panel-head').insertAdjacentHTML('afterend',details);
-    }
   }
   function customerDialog(id) {
     const c = work.customers.find(row => row.id === Number(id)) ?? { active: true };
     work.selectedCustomer = c;
-    openDialog(id ? '고객 정보 수정' : '고객 등록', `<form id="customer-form"><div class="form-grid">${input('name', '고객명 *', c.name, 'required maxlength="150"')}${input('contact', '연락처', c.contact, 'maxlength="200"')}<label class="full">메모<textarea name="notes" maxlength="2000">${esc(c.notes)}</textarea></label>${id ? `<label class="checkbox-line full"><input name="active" type="checkbox" ${c.active ? 'checked' : ''}>사용 중</label>` : ''}</div><div class="form-actions"><button type="button" data-action="close">취소</button><button class="primary">저장</button></div></form>`);
+    const hasChildren = Boolean(id) && childCustomers(c.id).length > 0;
+    const parents = work.customers.filter(row => !row.parent_id && row.id !== c.id);
+    const parentField = `<label class="full">상위 고객<select name="parent_id" ${hasChildren ? 'disabled' : ''}>${options([['', '없음 (상위 고객)'], ...parents.map(row => [row.id, row.name])], c.parent_id)}</select>${hasChildren ? '<small>하위 고객이 있어 다른 고객 아래로 묶을 수 없습니다.</small>' : ''}</label>`;
+    openDialog(id ? '고객 정보 수정' : '고객 등록', `<form id="customer-form"><div class="form-grid">${input('name', '고객명 *', c.name, 'required maxlength="150"')}${input('contact', '연락처', c.contact, 'maxlength="200"')}${parentField}<label class="full">메모<textarea name="notes" maxlength="2000">${esc(c.notes)}</textarea></label>${id ? `<label class="checkbox-line full"><input name="active" type="checkbox" ${c.active ? 'checked' : ''}>사용 중</label>` : ''}</div><div class="form-actions"><button type="button" data-action="close">취소</button><button class="primary">저장</button></div></form>`);
   }
   async function workDialog(id) {
     const row = id ? (await api('/work-logs/' + id)).log : { customer_id: work.customer, work_date: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date()), owner: state.user.name, status: 'planned' };
     work.selected = row;
     const disabled = canEdit() ? '' : 'disabled';
     const choices = work.customers.map(c => `<option value="${c.id}" ${c.id === Number(row.customer_id) ? 'selected' : ''}>${esc(c.name)}</option>`).join('') + (id && !work.customers.some(c => c.id === row.customer_id) ? `<option value="${row.customer_id}" selected>${esc(row.customer_name)} (삭제된 고객)</option>` : '');
-    openDialog(id ? '업무일지 상세' : '업무일지 작성', `<form id="work-form"><div class="form-grid"><label>고객 *<select name="customer_id" required ${disabled}><option value="">고객을 선택하세요</option>${choices}</select></label>${input('work_date', '업무일 *', row.work_date, 'type="date" required ' + disabled)}${input('title', '제목 *', row.title, 'required maxlength="150" ' + disabled)}${input('owner', '담당자', row.owner, 'maxlength="100" ' + disabled)}<label>진행 상태<select name="status" ${disabled}>${Object.entries(workStatus).map(([key, value]) => `<option value="${key}" ${row.status === key ? 'selected' : ''}>${value}</option>`).join('')}</select></label><label class="full">업무 내용<textarea class="work-content" name="content" maxlength="10000" rows="12" ${disabled}>${esc(row.content)}</textarea></label></div>${canEdit() ? '<div class="form-actions"><button type="button" data-action="close">취소</button><button class="primary">저장</button></div>' : ''}</form>`);
+    openDialog(id ? '업무일지 상세' : '업무일지 작성', `<form id="work-form"><div class="form-grid"><label>고객 *<select name="customer_id" required ${disabled}><option value="">고객을 선택하세요</option>${choices}</select></label>${input('work_date', '업무일 *', row.work_date, 'type="date" required ' + disabled)}${input('title', '제목 *', row.title, 'required maxlength="150" ' + disabled)}${input('owner', '담당자', row.owner, 'maxlength="100" ' + disabled)}<label>진행 상태<select name="status" ${disabled}>${Object.entries(workStatus).map(([key, value]) => `<option value="${key}" ${row.status === key ? 'selected' : ''}>${value}</option>`).join('')}</select></label><label class="full">업무 내용<textarea class="work-content" name="content" maxlength="10000" rows="12" ${disabled}>${esc(row.content)}</textarea></label><label class="checkbox-line full"><input name="is_issue" type="checkbox" ${row.issue ? 'checked' : ''} ${disabled}>이슈로 표시</label></div>${canEdit() ? '<div class="form-actions"><button type="button" data-action="close">취소</button><button class="primary">저장</button></div>' : ''}</form>`);
     modal.querySelector('[name="status"]').closest('label').insertAdjacentHTML('afterend', `<label>업무 유형 *<select name="work_type" required ${disabled}><option value="">${id ? '유형 미지정' : '유형을 선택하세요'}</option>${Object.entries(workTypes).map(([key, label]) => `<option value="${key}" ${row.work_type === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label><label>업무 타입 *<select name="work_mode" required ${disabled}><option value="">${id ? '타입 미지정' : '타입을 선택하세요'}</option>${Object.entries(workModes).map(([key, label]) => `<option value="${key}" ${row.work_mode === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label>`);
+  }
+  function toggleHistoryForm() {
+    const form = document.querySelector('#history-form'); if (!form) return;
+    form.hidden = !form.hidden;
+    if (!form.hidden) { form.scrollIntoView({ block: 'nearest' }); form.elements.title.focus({ preventScroll: true }); }
   }
   function pathFromTree(tree, id) {
     if (!id) return '미분류';
@@ -406,7 +494,16 @@ export function createExtras(ctx) {
       }
       return true;
     }
-    if (action === 'work-customer') { work.customer = id ? Number(id) : null; work.page = 1; await renderWork(); return true; }
+    if (action === 'work-customer') { work.customer = id ? Number(id) : null; work.page = 1; resetHistory(); await renderWork(); return true; }
+    if (action === 'history-form-toggle') { toggleHistoryForm(); return true; }
+    if (action === 'history-kind') { work.historyKind = id; work.historyLimit = 200; await refreshHistory(); return true; }
+    if (action === 'history-more') { work.historyLimit = Math.min(10000, work.historyLimit + 200); await refreshHistory(); return true; }
+    if (action === 'history-issue') {
+      const row = work.history.entries.find(entry => entry.kind === 'work' && entry.id === Number(id));
+      try { await api(`/work-logs/${id}/issue`, { method: 'PUT', body: { is_issue: !row.issue, version: row.version } }); }
+      finally { await refreshHistory(); }
+      return true;
+    }
     if (action === 'customer-delete') { const c=work.customers.find(row=>row.id===Number(id)); if(confirm(`${c?.name??'이 고객'}을 고객 목록에서 삭제할까요? 연결된 설치정보·업무일지는 보존됩니다.`)){const result=await api('/customers/'+id,{method:'DELETE'});work.customer=null;work.page=1;await renderWork();toast(result.archived?'고객을 목록에서 숨겼습니다. 기존 기록은 보존됩니다.':'고객을 삭제했습니다.');} return true; }
     if (action === 'work-delete') { if(confirm('업무일지를 삭제할까요? 이 작업은 되돌릴 수 없습니다.')){await api('/work-logs/'+id,{method:'DELETE'});await renderWork();toast('업무일지를 삭제했습니다.');} return true; }
     if (action === 'customer-new' || action === 'customer-edit') { customerDialog(id); return true; }
@@ -428,14 +525,20 @@ export function createExtras(ctx) {
     if (form.id === 'customer-form') {
       const c = work.selectedCustomer;
       const saved = await api('/customers' + (c.id ? '/' + c.id : ''), { method: c.id ? 'PUT' : 'POST', body: { ...values, active: c.id ? form.elements.active.checked : true } });
-      work.customer = saved.customer.id;
+      if (work.customer !== saved.customer.id) resetHistory();
+      work.customer = saved.customer.active ? saved.customer.id : null;
       modal.close(); await renderWork(); toast('고객 정보를 저장했습니다.'); return true;
     }
     if (form.id === 'work-form') {
       const row = work.selected;
-      await api('/work-logs' + (row.id ? '/' + row.id : ''), { method: row.id ? 'PUT' : 'POST', body: { ...values, version: row.version } });
+      await api('/work-logs' + (row.id ? '/' + row.id : ''), { method: row.id ? 'PUT' : 'POST', body: { ...values, is_issue: form.elements.is_issue.checked, version: row.version } });
       modal.close(); await renderWork(); toast('업무일지를 저장했습니다.'); return true;
     }
+    if (form.id === 'history-form') {
+      await api('/work-logs', { method: 'POST', body: { ...values, customer_id: Number(values.customer_id), is_issue: form.elements.is_issue.checked } });
+      resetHistory(); await renderWork(); toast('기록을 추가했습니다.'); return true;
+    }
+    if (form.id === 'history-filter') { work.historyQuery = values.q.trim(); work.historyLimit = 200; await refreshHistory(); return true; }
     if (form.id === 'work-filter') {
       if (values.from && values.to && values.from > values.to) throw new Error('종료일은 시작일 이후로 설정해 주세요.');
       work.filters = Object.fromEntries(Object.entries(values).filter(([, value]) => value));
@@ -447,5 +550,5 @@ export function createExtras(ctx) {
     }
     return false;
   }
-  return { loadCategories, categoryPath, leafSelect, attachCategoryPanel, renderWork, renderTodos, renderReports, todoInput, todoBlur, todoContextMenu, toggleTodo, saveLockTitle, collapseTodos, fitTodoExpanded, todoFileDrop, customerFileDrop, rememberTodoSize, todoDragStart, todoDragMove, todoDragEnd, layoutTodoBoard, action, submit, categoryDepth: (scope, id) => cache[scope].find(row => row.id === id)?.level ?? 0, resetWorkPage: () => { work.page = 1; }, clearWorkCustomer: () => { work.customer = null; work.page = 1; } };
+  return { loadCategories, categoryPath, leafSelect, attachCategoryPanel, renderWork, renderTodos, renderReports, todoInput, todoBlur, todoContextMenu, toggleTodo, saveLockTitle, collapseTodos, fitTodoExpanded, todoFileDrop, customerFileDrop, rememberTodoSize, todoDragStart, todoDragMove, todoDragEnd, layoutTodoBoard, action, submit, categoryDepth: (scope, id) => cache[scope].find(row => row.id === id)?.level ?? 0, customerDepth: id => customerById(id)?.parent_id ? 1 : 0, resetWorkPage: () => { work.page = 1; }, clearWorkCustomer: () => { work.customer = null; work.page = 1; resetHistory(); } };
 }

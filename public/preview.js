@@ -30,7 +30,7 @@ const external = (label, url, newTab = true) => `<a href="${esc(url)}" ${newTab 
 function navGroups(user) {
   const hidden = new Set(user.hidden_menus ?? []), shown = id => !hidden.has(id);
   const groups = [
-    ['업무', [['meetings', '회의록'], ['drafts', '업무기안'], ['work', '업무관리'], ['todos', 'TO-DO List']]],
+    ['업무', [['meetings', '회의록'], ['drafts', '업무기안'], ['work', '고객관리'], ['todos', 'TO-DO List']]],
     ['설치·자산', [['installations', '설치관리'], ['projects', '프로젝트 관리'], ['items', '자산 관리']]],
     ['자료·리포트', [['library', '자료 관리'], ['reports', '리포트']]],
   ].map(([title, items]) => [title, items.filter(([id]) => shown(id)).map(([id, label]) => `<a href="${view(id)}">${esc(label)}</a>`)]);
@@ -47,7 +47,7 @@ function navGroups(user) {
 }
 
 const tiles = [
-  ['meetings', '회의록', '회의 기록·결정 사항'], ['drafts', '업무기안', '기안 작성·메일 발송'], ['work', '업무관리', '고객별 업무일지'],
+  ['meetings', '회의록', '회의 기록·결정 사항'], ['drafts', '업무기안', '기안 작성·메일 발송'], ['work', '고객관리', '고객별 업무일지'],
   ['library', '자료 관리', '매뉴얼·링크·파일'], ['installations', '설치관리', '설치 이력·엔지니어'], ['todos', 'TO-DO List', '오늘의 할 일 메모'],
 ];
 
@@ -60,7 +60,7 @@ function render(user, d, usage, leave, nas) {
   const todos = d.openTodos.length ? `<ul class="pv-list">${d.openTodos.slice(0, 6).map(row => `<li><a href="${view('todos')}">${esc(memo(row).slice(0, 60))}</a><span class="pv-tag ${row.target_date < d.today ? 'late' : row.target_date === d.today ? 'today' : ''}">${row.target_date < d.today ? '지난 날짜' : row.target_date === d.today ? '오늘' : esc(row.target_date)}</span></li>`).join('')}</ul>` : empty('완료하지 않은 할 일이 없습니다.');
   const work = d.recentWork.length ? `<ul class="pv-list">${d.recentWork.slice(0, 6).map(row => `<li><a href="${view('work')}">${esc(row.title)}<small>${esc(row.customer_name)} · ${esc(row.work_date)}</small></a><span class="pv-tag">${esc(row.status)}</span></li>`).join('')}</ul>` : empty('최근 일주일 업무일지가 없습니다.');
   const projects = d.recentProjects.length ? `<ul class="pv-list">${d.recentProjects.map(row => `<li><a href="${view('projects')}">${esc(row.name)}<small>${esc(row.customer || '고객사 미지정')} · ${esc(row.planned_start || '—')} ~ ${esc(row.planned_end || '—')}</small></a></li>`).join('')}</ul>` : empty('등록된 프로젝트가 없습니다.');
-  const panels = [panel(`오늘의 할 일 · 미완료 ${d.openTodoCount}건`, [view('todos'), 'TO-DO List'], todos), panel('최근 일주일 업무관리', [view('work'), '업무관리'], work), panel('최근 프로젝트', [view('projects'), '프로젝트 관리'], projects)];
+  const panels = [panel(`오늘의 할 일 · 미완료 ${d.openTodoCount}건`, [view('todos'), 'TO-DO List'], todos), panel('최근 일주일 고객관리', [view('work'), '고객관리'], work), panel('최근 프로젝트', [view('projects'), '프로젝트 관리'], projects)];
   if (usage) {
     const drive = usage.drives?.[0] ?? {}, rate = drive.total ? Math.round(drive.used / drive.total * 1000) / 10 : 0;
     panels.push(panel('저장소 사용량', [view('usage'), '사용량 관리'], drive.total ? `<div class="pv-meter"><div class="pv-meter-head"><strong>${esc(drive.root)} 드라이브 ${rate}%</strong><span>여유 ${size(drive.free)}</span></div><progress class="${rate >= 90 ? 'danger' : ''}" max="100" value="${rate}"></progress><small>${size(drive.used)} 사용 / 전체 ${size(drive.total)}</small></div>` : empty('드라이브 정보를 읽지 못했습니다.')));
@@ -85,7 +85,7 @@ function render(user, d, usage, leave, nas) {
       <h1>필요한 업무를,<br><span>한 곳에서 빠르게</span></h1>
       <p class="pv-lead">${esc(user.name)}님, 오늘은 ${esc(today)}입니다. 미완료 할 일 <b>${d.openTodoCount}건</b>, 읽지 않은 알림 <b>${d.counts.unread}건</b>이 있습니다.</p>
       <form class="pv-search" id="pv-search" role="search"><input name="q" maxlength="100" placeholder="회의록·업무기안·업무일지·설치·프로젝트·자산을 한 번에 찾아보세요" aria-label="포털 통합 검색"><button type="submit">검색 ${icon('search')}</button></form>
-      <div class="pv-chips"><span>자주 쓰는 메뉴</span><a href="${view('drafts')}">업무기안</a><a href="${view('meetings')}">회의록</a><a href="${view('library')}">자료 관리</a><a href="${view('work')}">업무관리</a></div>
+      <div class="pv-chips"><span>자주 쓰는 메뉴</span><a href="${view('drafts')}">업무기안</a><a href="${view('meetings')}">회의록</a><a href="${view('library')}">자료 관리</a><a href="${view('work')}">고객관리</a></div>
     </div>
     <aside class="pv-cta"><span class="pv-cta-icon">${icon('pen')}</span><h2>업무기안 작성</h2><p>기안을 작성하고 저장할 때<br>승인 요청 메일까지 한 번에 보내세요.</p><a class="pv-cta-button" href="${view('drafts')}">기안 작성하러 가기 →</a></aside>
   </div></section>

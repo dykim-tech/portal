@@ -202,7 +202,7 @@ function authPage(setup){
   else {emailField.closest('label').outerHTML=loginField;root.querySelector('.auth-note').textContent='기존 계정은 이전 이메일의 @ 앞부분을 아이디로 입력하세요. 아이디가 겹치면 관리자에게 확인해 주세요.';}
 }
 function shell(){
-  const menus=[['dashboard','대시보드'],['meetings','회의록'],['drafts','업무기안'],['installations','설치관리'],['projects','프로젝트 관리'],['items','자산 관리'],['products','제품 관리'],['library','자료 관리'],['todos','TO-DO List'],['work','업무관리'],['reports','리포트'],['tools','도구'],['outlook','Mail'],['gracecns','GRACECNS'],['nas','NAS'],['settings','설정']];
+  const menus=[['dashboard','대시보드'],['meetings','회의록'],['drafts','업무기안'],['installations','설치관리'],['projects','프로젝트 관리'],['items','자산 관리'],['products','제품 관리'],['library','자료 관리'],['todos','TO-DO List'],['work','고객관리'],['reports','리포트'],['tools','도구'],['outlook','Mail'],['gracecns','GRACECNS'],['nas','NAS'],['settings','설정']];
   sidebarMenus=menus;
   hiddenMenus=Array.isArray(state.user.hidden_menus)?state.user.hidden_menus.filter(id=>id!=='settings'):[];
   const defaults=sidebarMenus.map(([view])=>view);
@@ -261,7 +261,7 @@ function toggleSidebar(){
 // 사용자 관리·백업/복구·운영관리·사용량 관리는 설정 안의 관리자 메뉴이므로 해당 화면에서는 메뉴의 '설정'을 강조한다.
 const settingsChildViews=['users','backups','operations','usage'];
 function navView(){return settingsChildViews.includes(state.view)?'settings':state.view;}
-function updateNav(){document.querySelectorAll('.ph-menu').forEach(menu=>menu.classList.toggle('active',menu.dataset.views.split(' ').includes(navView())));document.querySelector('.layout')?.setAttribute('data-current-view',state.view);document.querySelectorAll('[data-view]').forEach(b=>{const menu=b.closest('nav')||b.classList.contains('sidebar-link');const current=menu?b.dataset.view===navView():b.dataset.view===state.view;b.classList.toggle('active',current);if(menu)b.setAttribute('aria-current',current?'page':'false');});const count=document.querySelector('#nav-count');if(count){count.textContent=state.unread;count.hidden=!state.unread;}const bread=document.querySelector('#breadcrumb');if(bread)bread.textContent={dashboard:'대시보드',meetings:'회의록',drafts:'업무기안',installations:'설치관리',projects:'프로젝트 관리',library:'자료 관리',items:'자산 관리',products:'제품 관리',todos:'TO-DO List',work:'업무관리',reports:'리포트',notifications:'알림',users:'설정 / 사용자 관리',backups:'설정 / 백업/복구',operations:'설정 / 운영관리',usage:'설정 / 사용량 관리',tools:'도구',settings:'설정'}[state.view];const back=document.querySelector('[data-action="view-back"]');if(back)back.disabled=historyIndex===0&&state.view==='dashboard';}
+function updateNav(){document.querySelectorAll('.ph-menu').forEach(menu=>menu.classList.toggle('active',menu.dataset.views.split(' ').includes(navView())));document.querySelector('.layout')?.setAttribute('data-current-view',state.view);document.querySelectorAll('[data-view]').forEach(b=>{const menu=b.closest('nav')||b.classList.contains('sidebar-link');const current=menu?b.dataset.view===navView():b.dataset.view===state.view;b.classList.toggle('active',current);if(menu)b.setAttribute('aria-current',current?'page':'false');});const count=document.querySelector('#nav-count');if(count){count.textContent=state.unread;count.hidden=!state.unread;}const bread=document.querySelector('#breadcrumb');if(bread)bread.textContent={dashboard:'대시보드',meetings:'회의록',drafts:'업무기안',installations:'설치관리',projects:'프로젝트 관리',library:'자료 관리',items:'자산 관리',products:'제품 관리',todos:'TO-DO List',work:'고객관리',reports:'리포트',notifications:'알림',users:'설정 / 사용자 관리',backups:'설정 / 백업/복구',operations:'설정 / 운영관리',usage:'설정 / 사용량 관리',tools:'도구',settings:'설정'}[state.view];const back=document.querySelector('[data-action="view-back"]');if(back)back.disabled=historyIndex===0&&state.view==='dashboard';}
 async function refreshCount(){const result=await api('/notifications');state.unread=result.unread;updateNav();return result;}
 // 다른 화면(새 화면 미리보기 등)에서 /#view=drafts 처럼 들어오면 그 화면을 연다(2026-10-28). 주소의 #은 바로 지운다.
 const linkableViews=new Set(['dashboard','meetings','drafts','installations','projects','products','library','items','todos','work','reports','tools','notifications','settings','users','backups','operations','usage']);
@@ -384,7 +384,7 @@ function scanResizableTables(){
   for(const layout of splitLayouts)document.querySelectorAll('#content '+layout.container).forEach(container=>enableSplitResize(container,layout));
 }
 new MutationObserver(()=>{if(!columnResizeFrame)columnResizeFrame=requestAnimationFrame(scanResizableTables);}).observe(document.body,{childList:true,subtree:true});
-// 좌우로 나뉜 화면(자료 관리 폴더 트리, 자산 분류·업무관리 고객 목록 등)의 경계를 끌어 왼쪽 영역 너비를 조정한다.
+// 좌우로 나뉜 화면(자료 관리 폴더 트리, 자산 분류·고객관리 고객 목록 등)의 경계를 끌어 왼쪽 영역 너비를 조정한다.
 // 두 번 누르면 기본 너비로 돌아가고, 너비는 화면별로 브라우저에 저장한다. 좁은 화면(세로 배치)에서는 경계를 숨긴다.
 const SPLIT_MIN_WIDTH=140,SPLIT_MAIN_MIN=360;
 const splitLayouts=[{container:'.explorer',side:'.folder-tree',key:()=>'portal-library-tree-width'},{container:'.classified-panel',side:'.classified-sidebar',key:()=>'portal-split-width:'+state.view}];
@@ -495,6 +495,7 @@ function decorateBulkSelection(){
     }else if(bulkMode.kind==='folder'){
       button.before(bulkCheck(id));
     }else{
+      button.hidden=false; // 접혀 있던 하위 고객도 선택할 수 있게 펼친다.
       const wrapper=document.createElement('div');wrapper.className='bulk-sidebar-row';button.replaceWith(wrapper);wrapper.append(bulkCheck(id),button);
     }
   }
@@ -512,6 +513,7 @@ function bulkPath(kind,id){
 }
 function bulkDepth(kind,id){
   if(kind==='category')return extras.categoryDepth('items',Number(id));
+  if(kind==='customer')return extras.customerDepth(Number(id));
   if(kind!=='folder')return 0;
   const byId=new Map((features.libraryTree??[]).map(row=>[row.id,row]));let depth=0,row=byId.get(Number(id));
   while(row&&depth<10){depth++;row=byId.get(row.parent_id);}return depth;
@@ -960,7 +962,7 @@ let pdfDoc=null,pdfPage=1,pdfRender=null;
 // pdf.js 6부터 문서 객체에 destroy()가 없다(loadingTask.destroy()). 닫기 실패가 다음 미리보기를 막지 않게 먼저 비운다.
 const closePdf=async()=>{const doc=pdfDoc;pdfDoc=null;if(!doc)return;try{await (doc.loadingTask??doc).destroy?.();}catch{}};
 const features={installationPage:1,installationFilters:{},installation:null,folder:null,libraryPage:1,libraryQuery:'',expandedFolders:new Set()};
-const extras=createExtras({api,esc,state,features,canEdit,openDialog,input,toast,fmt,pageHead,renderItems,renderInstallations,renderView,modal,labels,listingQuery,decorateListing});
+const extras=createExtras({api,esc,state,features,canEdit,openDialog,input,toast,fmt,pageHead,renderItems,renderInstallations,renderView,modal,labels,listingQuery,decorateListing,decorateBulk:decorateBulkSelection});
 const management=createManagement({api,esc,state,canEdit,openDialog,input,toast,fmt,pageHead,modal,renderView});
 const products=createProducts({api,esc,state,canEdit,openDialog,input,toast,modal});
 const meetings=createMeetings({api,esc,state,canEdit,openDialog,input,toast,fmt,modal});
@@ -979,14 +981,14 @@ async function renderDashboard(){
  document.querySelector('#content').innerHTML=`<h1 class="sr-only">대시보드</h1>${document.querySelector('#portal-nav')?portalHeroHtml({user:state.user,d,names:new Map(sidebarMenus),shown:shownMenuOrder(),chips:quickMenuChips()}):`<p class="page-greeting">${esc(state.user.name)}님, 오늘의 설치·자료·제품 현황입니다.</p>`}`+`<div class="stats">${[['제품 관리',d.counts.products,'products'],['설치 정보',d.counts.installations,'installations'],['등록 자료',d.counts.manuals,'library'],['읽지 않은 알림',d.counts.unread,'notifications']].map(([name,n,view])=>`<button class="stat stat-button" data-view="${view}"><div class="stat-label">${name}</div><div class="stat-value">${n}<span>건</span></div></button>`).join('')}</div><div class="dashboard-grid"><section class="panel"><div class="panel-head"><h2>다가오는 관리 기한</h2><button class="small" data-view="notifications">알림 보기</button></div>${d.deadlines.length?d.deadlines.map(i=>`<div class="dashboard-row"><button class="link-button" data-action="item" data-id="${i.id}">${esc(i.name)}<span class="secondary-line">${esc(i.asset_code)}</span></button><span class="badge ${i.due_date<d.today?'overdue':i.due_date===d.today?'today':'upcoming'}">${esc(i.due_date)}${i.due_date<d.today?' · 경과':i.due_date===d.today?' · 오늘':''}</span></div>`).join(''):'<div class="empty"><h3>7일 이내 예정된 기한이 없습니다</h3><p>자산의 관리 기한을 등록하면 여기에 표시됩니다.</p></div>'}</section><section class="panel"><div class="panel-head"><h2>최근 설치 정보</h2><button class="small" data-view="installations">전체 보기</button></div>${d.installations.length?d.installations.map(i=>`<div class="dashboard-row"><button class="link-button" data-action="installation" data-id="${i.id}">${esc(i.name)}<span class="secondary-line">${esc(i.customer)} · ${i.installed_on}</span></button><span class="badge ${i.status}">${labels[i.status]}</span></div>`).join(''):'<div class="empty"><h3>아직 설치 정보가 없습니다</h3><p>사업장과 설치 제품 정보를 등록해 보세요.</p></div>'}</section><section class="panel full"><div class="panel-head"><h2>최근 업데이트한 자산</h2><button class="small" data-view="items">자산 관리</button></div>${d.recent.length?d.recent.map(i=>`<div class="dashboard-row"><button class="link-button" data-action="item" data-id="${i.id}">${esc(i.name)}<span class="secondary-line">${esc(i.asset_code)} · ${labels[i.category]}</span></button><small>${fmt(i.updated_at)}</small></div>`).join(''):'<div class="empty"><h3>등록된 자산이 없습니다</h3><p>일반 비품과 IT 장비를 등록하고 관리하세요.</p></div>'}</section></div>`;
  portalCal.eventsKey='';renderPortalCalendar();renderPortalNotes(); // 첫 화면에 올 때마다 일정·할 일을 새로 읽는다(TO-DO에서 바꾼 내용 반영).
  const workPanel=document.querySelector('#content .dashboard-grid .panel');
- if(workPanel)workPanel.innerHTML=`<div class="panel-head"><h2>최근 일주일 업무관리</h2><button class="small" data-view="work">업무관리 보기</button></div>${d.recentWork.length?d.recentWork.map(row=>`<div class="dashboard-row"><button class="link-button" data-action="dashboard-work" data-id="${row.id}">${esc(row.title)}<span class="secondary-line">${esc(row.customer_name)} · ${esc(row.work_date)}</span></button><span class="badge">${esc(row.status)}</span></div>`).join(''):'<div class="empty"><h3>최근 일주일 업무일지가 없습니다</h3><p>업무관리에서 고객별 업무 내용을 기록해 보세요.</p></div>'}`;
+ if(workPanel)workPanel.innerHTML=`<div class="panel-head"><h2>최근 일주일 고객관리</h2><button class="small" data-view="work">고객관리 보기</button></div>${d.recentWork.length?d.recentWork.map(row=>`<div class="dashboard-row"><button class="link-button" data-action="dashboard-work" data-id="${row.id}">${esc(row.title)}<span class="secondary-line">${esc(row.customer_name)} · ${esc(row.work_date)}</span></button><span class="badge">${esc(row.status)}</span></div>`).join(''):'<div class="empty"><h3>최근 일주일 업무일지가 없습니다</h3><p>고객관리에서 고객별 업무 내용을 기록해 보세요.</p></div>'}`;
  // 오늘의 할 일(로그인 사용자의 미완료 메모)과 최근 프로젝트 3건
  const memo=row=>{if(row.locked)return '🔒 잠긴 메모';const text=[row.title,row.body].filter(Boolean).join(' ').replace(/\s+/g,' ').trim()||'내용 없는 메모';return text.length>80?text.slice(0,80)+'…':text;};
  const projectPhase={before:'설치 전',during:'설치 중',after:'설치 후'},projectStatus={planned:'예정',in_progress:'진행 중',on_hold:'보류',completed:'완료'},projectKind={installation:'설치',other:'기타'};
  const extra=document.createElement('div');extra.className='dashboard-grid dashboard-extra';
  extra.innerHTML=`<section class="panel"><div class="panel-head"><h2>오늘의 할 일 · 미완료 ${d.openTodoCount}건</h2><button class="small" data-view="todos">TO-DO List</button></div>${d.openTodos.length?d.openTodos.map(row=>`<div class="dashboard-row"><button class="link-button dashboard-todo" data-view="todos" title="${esc(memo(row))}">${esc(memo(row))}<span class="secondary-line">${esc(row.target_date)}</span></button><span class="badge ${row.target_date<d.today?'overdue':row.target_date===d.today?'today':'upcoming'}">${row.target_date<d.today?'지난 날짜':row.target_date===d.today?'오늘':'예정'}</span></div>`).join('')+(d.openTodoCount>d.openTodos.length?`<div class="dashboard-row dashboard-more"><button class="link-button" data-view="todos">외 ${d.openTodoCount-d.openTodos.length}건 더 보기</button></div>`:''):'<div class="empty"><h3>완료하지 않은 할 일이 없습니다</h3><p>TO-DO List에서 오늘의 할 일을 메모해 보세요.</p></div>'}</section><section class="panel"><div class="panel-head"><h2>최근 프로젝트</h2><button class="small" data-view="projects">프로젝트 관리</button></div>${d.recentProjects.length?d.recentProjects.map(row=>`<div class="dashboard-row"><button class="link-button" data-action="project-open" data-id="${row.id}">${esc(row.name)}<span class="secondary-line">${esc(row.customer||'고객사 미지정')} · ${projectKind[row.kind]??''} · ${esc(row.planned_start||'—')} ~ ${esc(row.planned_end||'—')}</span></button><span class="badge ${row.status}">${projectPhase[row.phase]??''} · ${projectStatus[row.status]??''}</span></div>`).join(''):'<div class="empty"><h3>등록된 프로젝트가 없습니다</h3><p>프로젝트 관리에서 설치·기타 프로젝트를 등록해 보세요.</p></div>'}</section>`;
  document.querySelector('#content .dashboard-grid')?.before(extra);
- // 최근 일주일 업무관리는 위(오늘의 할 일 옆), 최근 프로젝트는 아래(최근 설치 정보 옆)에 둔다.
+ // 최근 일주일 고객관리는 위(오늘의 할 일 옆), 최근 프로젝트는 아래(최근 설치 정보 옆)에 둔다.
  const projectsPanel=[...extra.children].find(panel=>panel.querySelector('[data-view="projects"]'));
  if(workPanel&&projectsPanel){const mark=document.createComment('');workPanel.replaceWith(mark);projectsPanel.replaceWith(workPanel);mark.replaceWith(projectsPanel);} // 저장소 사용량(관리자): 드라이브 사용률·여유 공간과 포털 데이터 합계. 자세한 내용은 사용량 관리 메뉴.
  if(usage){

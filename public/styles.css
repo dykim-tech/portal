@@ -223,7 +223,7 @@ table.columns-sized .file-name,table.columns-sized td{min-width:0}
 .usage-bar{width:100%;height:14px;accent-color:var(--green)}
 .usage-bar.danger{accent-color:var(--danger)}
 .usage-note{padding:0 24px 18px}
-/* 좌우 분할 화면 경계 조정 (자료 관리 폴더 트리, 자산 분류, 업무관리 고객) */
+/* 좌우 분할 화면 경계 조정 (자료 관리 폴더 트리, 자산 분류, 고객관리 고객) */
 .explorer{position:relative;grid-template-columns:var(--side-width,200px) minmax(0,1fr)}
 .classified-panel{position:relative;grid-template-columns:var(--side-width,220px) minmax(0,1fr)}
 @media(max-width:1100px){.classified-panel{grid-template-columns:var(--side-width,175px) minmax(0,1fr)}}
@@ -418,3 +418,27 @@ button.ph-cal-day{position:relative;width:100%;min-width:0;padding:0;border:1px 
 .product-management-no{margin:0 0 18px;color:var(--muted)}
 .product-management-no strong{color:var(--ink);font-size:1.1rem}
 .product-renewal-picker[hidden]{display:none}
+/* 고객관리: 고객 목록과 날짜별 히스토리 (2026-12-24) */
+.category-link[hidden],.bulk-sidebar-row[hidden],.history-form[hidden]{display:none}
+.customer-find{width:100%;margin:0 0 8px;padding:9px 12px;font-size:.8125rem}
+.category-link.customer-child{padding-left:28px}
+.customer-target{display:grid;gap:6px;padding:16px 24px 0;font-size:.8125rem}
+.history-form{margin:18px 24px 0;padding:18px;border:1px solid var(--line);border-radius:8px}
+.customer-history{padding:22px 24px 26px}
+.history-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:2px solid var(--ink)}
+.history-head h2{margin:0;font-size:1.0625rem}
+.history-tabs{display:flex;flex-wrap:wrap;gap:6px}
+.history-filter{display:flex;gap:8px;margin:14px 0 4px}
+.history-filter input{flex:1;min-width:0}
+.history-day{display:grid;grid-template-columns:104px minmax(0,1fr);gap:4px 20px;padding:18px 0;border-bottom:1px solid var(--line)}
+.history-day>h3{margin:0;font-size:.9375rem;line-height:1.6;font-variant-numeric:tabular-nums}
+.history-day>div{display:grid;gap:20px;min-width:0}
+.history-title{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.history-title .link-button{font-size:.9375rem;font-weight:700;line-height:1.6;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.history-issue{display:inline-block;padding:2px 8px;border-radius:4px;background:#b3261e;color:#fff;font-size:.75rem;font-weight:700}
+.history-meta{margin:3px 0 0;color:var(--muted);font-size:.8125rem;line-height:1.6;overflow-wrap:anywhere}
+.history-body{margin:8px 0 0;font-size:.875rem;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+.history-tools{display:flex;flex-wrap:wrap;gap:16px;margin-top:8px}
+.history-tools .link-button{font-size:.8125rem}
+.history-tools .history-delete{color:var(--danger)}
+@media(max-width:720px){.history-day{grid-template-columns:1fr}}

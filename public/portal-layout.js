@@ -58,7 +58,7 @@ export function portalShellHtml({ user, roleLabel }) {
   <main class="content ph-content" id="content"></main></div>`;
 }
 
-const tiles = [['meetings', '회의 기록·결정 사항'], ['drafts', '기안 작성·메일 발송'], ['work', '고객별 업무일지'], ['library', '매뉴얼·링크·파일'], ['installations', '설치 이력·엔지니어'], ['products', '제품·라이선스 관리'], ['todos', '오늘의 할 일 메모']];
+const tiles = [['meetings', '회의 기록·결정 사항'], ['drafts', '기안 작성·메일 발송'], ['work', '고객별 작업·이슈 이력'], ['library', '매뉴얼·링크·파일'], ['installations', '설치 이력·엔지니어'], ['products', '제품·라이선스 관리'], ['todos', '오늘의 할 일 메모']];
 // chips: 첫 화면 '자주 쓰는 메뉴'(관리자가 설정에서 체크, 포털 전체) [id, 이름, 외부 주소 여부]
 export function portalHeroHtml({ user, d, names, shown, chips = [] }) {
   const today = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', weekday: 'long' }).format(new Date());
